@@ -1,0 +1,182 @@
+{
+    "study_name": "tibia_R_v4",
+    "source_dir": "../../data_aligned_tibia_R",
+    "output_dir": "../runs",
+    "shapeworks_exe": "C:/Program Files/ShapeWorks/bin/shapeworks.exe",
+    "n_startup_trials": 8,
+    "seed": 42,
+    "eval_modes": 5,
+    "landmark_transfer_k": 4,
+    "compute_shapeworks_metrics": true,
+    "timeouts_s": {
+        "groom": 3600,
+        "optimize": 10800
+    },
+    "objective_weights": {
+        "generalization_K_mm": 1.0,
+        "specificity_K_mm": 0.5,
+        "landmark_transfer_mm": 0.25,
+        "one_minus_compactness_K": 15.0,
+        "modes_for_95pct": 0.0
+    },
+    "search_space": {
+        "groom": {
+            "alignment_enabled": {
+                "fixed": false
+            },
+            "reflect": {
+                "fixed": false
+            },
+            "fill_mesh_holes": {
+                "fixed": true
+            },
+            "mesh_smooth": {
+                "fixed": true
+            },
+            "mesh_smoothing_method": {
+                "fixed": "Laplacian"
+            },
+            "mesh_smoothing_vtk_laplacian_iterations": {
+                "fixed": 30
+            },
+            "mesh_smoothing_vtk_laplacian_relaxation": {
+                "fixed": 0.25
+            },
+            "remesh": {
+                "fixed": true
+            },
+            "remesh_percent_mode": {
+                "fixed": true
+            },
+            "remesh_percent": {
+                "fixed": 75.0
+            },
+            "remesh_gradation": {
+                "fixed": 0.5
+            }
+        },
+        "optimize": {
+            "number_of_particles": {
+                "fixed": 128
+            },
+            "initial_relative_weighting": {
+                "type": "float",
+                "low": 0.005,
+                "high": 0.2,
+                "log": true
+            },
+            "relative_weighting": {
+                "type": "float",
+                "low": 0.1,
+                "high": 50.0,
+                "log": true
+            },
+            "starting_regularization_frac": {
+                "type": "float",
+                "low": 0.005,
+                "high": 0.2,
+                "log": true
+            },
+            "regularization_ratio": {
+                "type": "float",
+                "low": 2.0,
+                "high": 100.0,
+                "log": true
+            },
+            "iterations_per_split": {
+                "type": "int",
+                "low": 500,
+                "high": 3000,
+                "step": 250
+            },
+            "optimization_iterations": {
+                "type": "int",
+                "low": 500,
+                "high": 4000,
+                "step": 250
+            },
+            "use_landmarks": {
+                "type": "categorical",
+                "choices": [
+                    false,
+                    true
+                ]
+            },
+            "multiscale": {
+                "type": "categorical",
+                "choices": [
+                    false,
+                    true
+                ]
+            },
+            "multiscale_particles": {
+                "fixed": 32,
+                "only_if": {
+                    "multiscale": true
+                }
+            },
+            "procrustes": {
+                "fixed": false
+            },
+            "procrustes_scaling": {
+                "fixed": false
+            },
+            "use_normals": {
+                "fixed": "0"
+            },
+            "use_geodesic_distance": {
+                "fixed": false
+            }
+        }
+    },
+    "baseline_params": {
+        "optimize.initial_relative_weighting": 0.05,
+        "optimize.relative_weighting": 1.0,
+        "optimize.starting_regularization_frac": 0.05,
+        "optimize.regularization_ratio": 10.0,
+        "optimize.iterations_per_split": 1000,
+        "optimize.optimization_iterations": 1000,
+        "optimize.use_landmarks": false,
+        "optimize.multiscale": false
+    },
+    "smoke": {
+        "n_subjects": 6,
+        "n_trials": 3,
+        "eval_modes": 2,
+        "optimize_overrides": {
+            "number_of_particles": 32,
+            "iterations_per_split": 100,
+            "optimization_iterations": 100
+        },
+        "groom_overrides": {},
+        "stage_b": {
+            "top_n": 2,
+            "particles": [
+                64
+            ]
+        }
+    },
+    "pilot_params": {
+        "number_of_particles": 128,
+        "initial_relative_weighting": 0.05,
+        "relative_weighting": 1.0,
+        "starting_regularization": 1000.0,
+        "ending_regularization": 10.0,
+        "iterations_per_split": 1000,
+        "optimization_iterations": 1000,
+        "procrustes": false,
+        "procrustes_scaling": false,
+        "use_normals": "0",
+        "use_landmarks": false,
+        "multiscale": false,
+        "use_geodesic_distance": false
+    },
+    "stage_b": {
+        "top_n": 5,
+        "particles": [
+            512,
+            1024
+        ]
+    },
+    "n_trials": 1000
+}
