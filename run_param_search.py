@@ -2,7 +2,7 @@
 Two-stage hyper-parameter search for ShapeWorks optimize parameters.
 
 Stage A (search, cheap):  Optuna TPE over the optimize parameters at a small, fixed particle
-                          count (128 in the configs). Groom parameters are fixed in the config.
+                          count (256 in the configs). Groom parameters are fixed in the config.
 Stage B (scale up):       the best N stage-A parameter sets are re-run at larger particle counts
                           (e.g. 512 and 1024) and ranked again. Follows the ShapeWorks advice to
                           tune with few particles and to tune the particle count last.
@@ -22,7 +22,10 @@ The largest eigenvalue is measured once per particle count with a "pilot" optimi
 ShapeWorks' default parameters (pilot_params in the config), and cached in the study folder.
 
 Each trial: groom (cached) -> `shapeworks optimize` in its own folder -> metrics -> one score
-(weighted sum, lower is better). Results: <output_dir>/<study>/trials.csv, best_trial.json,
+(weighted sum, lower is better). With "reconstruction": {"enabled": true} in the config, every
+model is also used for leave-one-out bone reconstruction from the landmarks with the WP5
+reconstruction code (recon_eval.py); its errors (recon_surf_mean_mm, ...) can be given weights in
+objective_weights like any other metric. Results: <output_dir>/<study>/trials.csv, best_trial.json,
 trials/<id>/trial.swproj (opens in ShapeWorks Studio).
 """
 from __future__ import annotations
@@ -44,6 +47,7 @@ sys.path.insert(0, str(HERE))
 
 import sw_pipeline as pipe  # noqa: E402
 import ssm_metrics  # noqa: E402
+import recon_eval  # noqa: E402
 
 try:
     import optuna
@@ -187,7 +191,7 @@ def score_from_metrics(m: dict, weights: dict) -> float:
     for k, w in weights.items():
         if not w:
             continue
-        v = terms.get(k)
+        v = terms[k] if k in terms else m.get(k)  # any other metric (e.g. recon_surf_mean_mm) by name
         if v is None:
             return FAILED_SCORE
         s += w * v
@@ -241,6 +245,10 @@ class Runner:
         self.weights = cfg["objective_weights"]
         self.n_modes = sub_cfg.get("eval_modes", cfg.get("eval_modes", 5))
         self.eig_file = self.study_dir / "reference_eigenvalues.json"
+        rc = cfg.get("reconstruction", {})
+        self.recon = recon_eval.settings(rc, Path(cfg["_config_dir"])) if rc.get("enabled") else None
+        if self.recon:
+            recon_eval.wp5(self.recon["code_dir"])  # fail early if the WP5 code is missing
 
         print(f"ShapeWorks exe : {self.exe}")
         print(f"Source         : {src}")
@@ -248,11 +256,24 @@ class Runner:
         print(f"Landmarks      : {self.landmark_names}")
         print(f"Stage          : {stage}")
         print(f"Output         : {self.study_dir}")
+        print(f"Reconstruction : {'LOO, lambda ' + str(self.recon['primary_lambda']) if self.recon else 'off'}")
+        print(f"Score weights  : { {k: v for k, v in self.weights.items() if v} }")
         print(f"Search backend : {'optuna (TPE)' if HAVE_OPTUNA else 'random search (pip install optuna for TPE)'}")
 
     # ------------------------------------------------------------------ helpers
     def smoke_overrides(self) -> dict:
         return dict(self.cfg.get("smoke", {}).get("optimize_overrides", {})) if self.smoke else {}
+
+    def evaluate(self, proj_file: Path, out_dir: Path, use_landmarks: bool = False) -> dict:
+        """Model metrics (+ LOO reconstruction errors if enabled) of one optimized project."""
+        results = pipe.read_result_files(proj_file)
+        metrics = ssm_metrics.evaluate(
+            results, out_dir / "eval", self.n_modes, self.landmark_names,
+            use_landmarks_in_opt=use_landmarks, lm_k=self.cfg.get("landmark_transfer_k", 4),
+            compute_sw_metrics=self.cfg.get("compute_shapeworks_metrics", True))
+        if self.recon:
+            metrics.update(recon_eval.evaluate_reconstruction(proj_file, out_dir / "recon", **self.recon))
+        return metrics
 
     def groom(self, groom_p: dict) -> Path:
         return pipe.run_groom(self.source_proj, groom_p, self.study_dir / "groom_cache",
@@ -272,11 +293,8 @@ class Runner:
               f"largest covariance eigenvalue ===")
         proj_file, opt_time = pipe.run_optimize(self.groom(groom_p), pilot, pdir, self.exe,
                                                 self.timeouts["optimize"])
-        results = pipe.read_result_files(proj_file)
-        lam = largest_eigenvalue(results)
-        metrics = ssm_metrics.evaluate(results, pdir / "eval", self.n_modes, self.landmark_names,
-                                       lm_k=self.cfg.get("landmark_transfer_k", 4),
-                                       compute_sw_metrics=self.cfg.get("compute_shapeworks_metrics", True))
+        lam = largest_eigenvalue(pipe.read_result_files(proj_file))
+        metrics = self.evaluate(proj_file, pdir)
         metrics["score"] = score_from_metrics(metrics, self.weights)
         cache[key] = {"largest_eigenvalue": lam, "pilot_params": pilot,
                       "optimize_time_s": round(opt_time, 1), "pilot_metrics": metrics}
@@ -319,12 +337,8 @@ class Runner:
                       f"(largest eigenvalue {derived['reference_eigenvalue']:.1f})")
             proj_file, opt_time = pipe.run_optimize(g_proj, sw_opt, trial_dir, self.exe,
                                                     self.timeouts["optimize"])
-            results = pipe.read_result_files(proj_file)
             use_lm = str(opt_p.get("use_landmarks", "false")).lower() in ("true", "1")
-            metrics = ssm_metrics.evaluate(
-                results, trial_dir / "eval", self.n_modes, self.landmark_names,
-                use_landmarks_in_opt=use_lm, lm_k=self.cfg.get("landmark_transfer_k", 4),
-                compute_sw_metrics=self.cfg.get("compute_shapeworks_metrics", True))
+            metrics = self.evaluate(proj_file, trial_dir, use_lm)
             metrics["optimize_time_s"] = round(opt_time, 1)
             score = score_from_metrics(metrics, self.weights)
         except Exception as e:  # noqa: BLE001 - a failed trial must not stop the search

@@ -25,7 +25,7 @@ python run_param_search.py --config configs/tibia.json --stage B --top 5 --parti
   (30 iterations, relaxation 0.25), remesh 75 % with adaptivity 0.5.
 - Fixed off: Procrustes (no misalignment left; scaling would remove size), normals (for thin
   structures only), geodesic distances.
-- Stage A uses 128 particles. Searched: initial relative weighting, relative weighting,
+- Stage A uses 256 particles (v4: 128). Searched: initial relative weighting, relative weighting,
   regularization, iterations per split, optimization iterations, use_landmarks, multiscale.
 - Regularization is searched relative to the data, as ShapeWorks recommends (start ~5 % of the
   largest covariance eigenvalue, end ~start/10):
@@ -39,12 +39,46 @@ python run_param_search.py --config configs/tibia.json --stage B --top 5 --parti
 
 ## Score (lower is better)
 
-`1.0 x generalization + 0.5 x specificity + 0.25 x landmark transfer + 15 x (1 - compactness_5modes)`,
+From v5 (`<bone>_R_v5_recon`) the score is the **leave-one-out reconstruction error**
+`recon_surf_mean_mm` (`objective_weights` in the config). The model metrics below are still computed
+and stored for comparison, with weight 0.
+
+v4 score: `1.0 x generalization + 0.5 x specificity + 0.25 x landmark transfer + 15 x (1 - compactness_5modes)`,
 all distances in mm, computed after a rigid (no scaling) Procrustes alignment of the local particles.
+It was dropped because the search learned to make the model look compact (relative_weighting at its
+upper bound, very low regularization) without making it better for reconstruction.
+
+## Reconstruction (`recon_eval.py`, section `reconstruction` in the config)
+
+Uses the WP5 reconstruction code (`WP5_reconstruction/code`: `ssm_io`, `ssm_model`, `mesh_tools`)
+unchanged, with the procedure of `loo_validation.py --landmark-source files --pose estimate`:
+for each subject, PCA from the other subjects' particles, landmark weights (12 nearest particles)
+learned on the others, rigid pose + shape fit to the subject's landmarks (lambda 1, 10, 100), thin-plate-spline
+warp of the training subject closest to the mean, symmetric surface distance to the subject's groomed mesh.
+
+| column | meaning |
+|---|---|
+| `recon_surf_mean_mm` | mean surface distance at `primary_lambda` (10, as in the app), averaged over subjects: **the score** |
+| `recon_surf_p95_mm`, `recon_hausdorff_mm`, `recon_worst_subject_mm` | tails and worst subject |
+| `recon_surf_mean_lam<λ>_mm`, `recon_best_lambda` | the same for every lambda |
+| `recon_oracle_mm` | warp onto the subject's own particles: the floor set by the particle count and the warp |
+| `recon_mean_shape_mm` | mean shape posed from the landmarks: what the fit gains over no shape information |
+
+Per-subject rows are in `trials/<id>/recon/recon_errors.csv`. About 40 s per model at 512 particles.
+
+Re-score finished trials (any older study):
+
+```
+python recon_eval.py --config configs/tibia.json --csv runs/tibia_R_v4_stageB/trials.csv
+python recon_eval.py --config configs/tibia.json --csv runs/tibia_R_v4/trials.csv --top 15
+```
+
+writes `recon.json` into each trial folder and `recon_ranking.csv` next to the csv.
 
 ## Results
 
-- `runs/<bone>_R_v4/trials.csv` (stage A) and `runs/<bone>_R_v4_stageB/trials.csv` (stage B):
+- `runs/<bone>_R_v5_recon/trials.csv` (stage A) and `runs/<bone>_R_v5_recon_stageB/trials.csv`
+  (stage B; v4 folders: old score):
   one row per trial with all parameters, derived regularization values and metrics.
 - `best_trial.json` points to the best `trial.swproj` (opens in ShapeWorks Studio).
 - Grooms are cached in `groom_cache/`.

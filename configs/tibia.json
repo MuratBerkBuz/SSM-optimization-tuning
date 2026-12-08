@@ -1,5 +1,5 @@
 {
-    "study_name": "tibia_R_v4",
+    "study_name": "tibia_R_v5_recon",
     "source_dir": "../../data_aligned_tibia_R",
     "output_dir": "../runs",
     "shapeworks_exe": "C:/Program Files/ShapeWorks/bin/shapeworks.exe",
@@ -13,11 +13,25 @@
         "optimize": 10800
     },
     "objective_weights": {
-        "generalization_K_mm": 1.0,
-        "specificity_K_mm": 0.5,
-        "landmark_transfer_mm": 0.25,
-        "one_minus_compactness_K": 15.0,
+        "recon_surf_mean_mm": 1.0,
+        "generalization_K_mm": 0.0,
+        "specificity_K_mm": 0.0,
+        "landmark_transfer_mm": 0.0,
+        "one_minus_compactness_K": 0.0,
         "modes_for_95pct": 0.0
+    },
+    "reconstruction": {
+        "enabled": true,
+        "code_dir": "../../../WP5_reconstruction/code",
+        "lambdas": [
+            1.0,
+            10.0,
+            100.0
+        ],
+        "primary_lambda": 10.0,
+        "neighbors": 12,
+        "align": "auto",
+        "baselines": true
     },
     "search_space": {
         "groom": {
@@ -57,7 +71,7 @@
         },
         "optimize": {
             "number_of_particles": {
-                "fixed": 128
+                "fixed": 256
             },
             "initial_relative_weighting": {
                 "type": "float",
@@ -68,12 +82,12 @@
             "relative_weighting": {
                 "type": "float",
                 "low": 0.1,
-                "high": 50.0,
+                "high": 100.0,
                 "log": true
             },
             "starting_regularization_frac": {
                 "type": "float",
-                "low": 0.005,
+                "low": 0.001,
                 "high": 0.2,
                 "log": true
             },
@@ -157,7 +171,7 @@
         }
     },
     "pilot_params": {
-        "number_of_particles": 128,
+        "number_of_particles": 256,
         "initial_relative_weighting": 0.05,
         "relative_weighting": 1.0,
         "starting_regularization": 1000.0,
