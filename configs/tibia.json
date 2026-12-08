@@ -172,10 +172,9 @@
         "use_geodesic_distance": false
     },
     "stage_b": {
-        "top_n": 5,
+        "top_n": 3,
         "particles": [
-            512,
-            1024
+            512
         ]
     },
     "n_trials": 1000
