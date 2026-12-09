@@ -2,7 +2,55 @@
 
 Python: `C:\Users\Murat Berk\.conda\envs\shapeworks\python.exe` (ShapeWorks 6.7, optuna installed).
 
-## How to run
+## Manual, diagnosis-driven tuning (main method from v6 on)
+
+The automatic searches (v4, v5) picked winners largely by chance and produced models whose PCA modes
+move particles unanatomically. Tuning is now done by hand, following the ShapeWorks tips: look at a
+model, name the problem, change the parameter that addresses it, compare with the base.
+
+```
+python run_variant.py --config configs/femur.json --name f01_defaults --base defaults --note "start"
+python run_variant.py --config configs/femur.json --name f02_init3000 --base f01_defaults --set iterations_per_split=3000 --note "uneven spacing on the head"
+python run_variant.py --config configs/femur.json --name f03_rw --base f02_init3000 --grid relative_weighting=2,5,10 --note "head modes rough"
+python run_variant.py --config configs/femur.json --summary
+```
+
+- `defaults` = ShapeWorks defaults at 256 particles with regularization 5 % of the largest eigenvalue
+  (`"manual"` in the config).
+- Every variant is evaluated with the model metrics, the LOO reconstruction and the diagnostics,
+  printed next to its base with (+)/(-) per metric, and appended to `runs/<bone>_R_manual/tuning_log.md`.
+  Write what you saw in Studio under "observation / decision" there: that file documents the tuning.
+- Results: `runs/<bone>_R_manual/trials/<name>/` (`trial.swproj` for Studio, `diag/*.png`, `recon/`).
+
+ShapeWorks tips → what to change:
+
+| problem seen | diagnostic | try |
+|---|---|---|
+| particles unevenly distributed | `spacing CV` high, `spacing min/median` low, spacing picture | more `iterations_per_split`, then lower `relative_weighting` |
+| bad correspondence / particles move unanatomically | mode roughness, `diag_region_*.png` arrows | higher `relative_weighting` |
+| particles flip sides on thin structures | `normal flips` | `use_normals=1` (with `normals_strength`) |
+| noisy modes | mode roughness in all regions | higher regularization (`starting_regularization_frac`) |
+
+### Diagnostics (`diagnostics.py`)
+
+Per model, in `diag/`: `diagnostics.json`, `diagnostics_particles.csv`, `mean_particles_diag.vtk`
+(ParaView), `diag_modes.png`, `diag_spacing_normals.png`, `diag_region_<region>.png`.
+
+- **spacing CV**: per subject, the coefficient of variation of each particle's nearest-neighbour
+  distance (0 = perfectly even); `spacing min/median`: worst clumping.
+- **mode roughness**: displacement of each particle at +2 SD of a mode compared with the mean
+  displacement of its 8 neighbours on the mean shape, relative to how much that neighbourhood moves.
+  0.5 = the particle's motion differs from its neighbourhood's by half of the neighbourhood's motion.
+  This is the "particles travelling unanatomically" seen in Studio. Red circles in the pictures: > 0.5.
+- **normal flips**: fraction of (subject, particle) pairs whose surface normal is > 90 deg from the
+  mean normal of that particle.
+- **regions** (`"diagnostics"` → `"regions"` in the config): the same numbers for the particles within
+  a radius of a landmark: femur `femoral_head` (FHC, 35 mm), tibia `medial_malleolus` (MM, 25 mm).
+  `diag_region_*.png` zooms in, with arrows for the motion along each mode.
+
+Standalone: `python diagnostics.py <trial.swproj> --config configs/femur.json`.
+
+## How to run the automatic search (v4/v5, kept for reference)
 
 1. **Stage A (search):** double-click `start_search.bat` or run `start_search.bat 8` (hours, default 12).
    Opens one window per bone. Re-running continues the same studies.

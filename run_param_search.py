@@ -166,8 +166,8 @@ def sample_section(trial, section: str, space: dict) -> dict:
 
 def parse_value(s: str):
     """Turn a value read back from trials.csv into bool / int / float / str."""
-    if s in ("True", "False"):
-        return s == "True"
+    if s in ("True", "False", "true", "false"):
+        return s.lower() == "true"
     for cast in (int, float):
         try:
             return cast(s)
@@ -273,6 +273,12 @@ class Runner:
             compute_sw_metrics=self.cfg.get("compute_shapeworks_metrics", True))
         if self.recon:
             metrics.update(recon_eval.evaluate_reconstruction(proj_file, out_dir / "recon", **self.recon))
+        if self.cfg.get("diagnostics", {}).get("enabled", True) and "diagnostics" in self.cfg:
+            import diagnostics
+            d = {k: v for k, v in self.cfg["diagnostics"].items() if k != "enabled"}
+            res = diagnostics.diagnose(proj_file, out_dir / "diag", self.landmark_names,
+                                       self.recon["code_dir"] if self.recon else None, **d)
+            metrics.update({k: v for k, v in res.items() if not isinstance(v, list)})
         return metrics
 
     def groom(self, groom_p: dict) -> Path:
@@ -362,7 +368,7 @@ class Runner:
             json.dump(row, f, indent=2)
         self._append_csv(row)
         summary = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in metrics.items()
-                   if not k.startswith("lm_")}
+                   if not k.startswith(("lm_", "diag_", "recon_surf_mean_lam"))}
         print(f"  score={score:.4f}  {summary}")
         return score
 

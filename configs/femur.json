@@ -33,6 +33,18 @@
         "align": "auto",
         "baselines": true
     },
+    "diagnostics": {
+        "n_modes": 3,
+        "neighbors": 8,
+        "rough_threshold": 0.5,
+        "regions": {
+            "femoral_head": {
+                "landmark": "FHC",
+                "radius_mm": 35
+            }
+        },
+        "plots": true
+    },
     "search_space": {
         "groom": {
             "alignment_enabled": {
@@ -191,5 +203,23 @@
             512
         ]
     },
-    "n_trials": 1000
+    "n_trials": 1000,
+    "manual": {
+        "study_name": "femur_R_manual",
+        "defaults": {
+            "number_of_particles": 256,
+            "initial_relative_weighting": 0.05,
+            "relative_weighting": 1.0,
+            "starting_regularization_frac": 0.05,
+            "regularization_ratio": 10.0,
+            "iterations_per_split": 1000,
+            "optimization_iterations": 1000,
+            "use_landmarks": false,
+            "multiscale": false,
+            "procrustes": false,
+            "procrustes_scaling": false,
+            "use_normals": "0",
+            "use_geodesic_distance": false
+        }
+    }
 }
