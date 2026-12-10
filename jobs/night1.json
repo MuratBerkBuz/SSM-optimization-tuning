@@ -1,0 +1,147 @@
+{
+  "workers": 3,
+  "jobs": [
+    {
+      "type": "variant",
+      "bone": "femur",
+      "name": "f01_defaults",
+      "base": "defaults",
+      "note": "ShapeWorks defaults, 256 particles, regularization 5 % (re-run on this machine)"
+    },
+    {
+      "type": "variant",
+      "bone": "femur",
+      "name": "f03_rw_5",
+      "base": "defaults",
+      "set": {
+        "relative_weighting": 5
+      },
+      "note": "round 3 base (re-run on this machine)"
+    },
+    {
+      "type": "factorial",
+      "bone": "femur",
+      "prefix": "f06",
+      "base": "f03_rw_5",
+      "factors": {
+        "relative_weighting": [
+          2,
+          5
+        ],
+        "optimization_iterations": [
+          1000,
+          3000
+        ],
+        "multiscale": [
+          false,
+          true
+        ],
+        "initial_relative_weighting": [
+          0.05,
+          0.01
+        ]
+      },
+      "note": "Round 4 as a full factorial: relative weighting x optimization iterations x multiscale x initial relative weighting. The combination equal to the base is a repeat run (noise check)."
+    },
+    {
+      "type": "grid",
+      "bone": "femur",
+      "name": "f07_np",
+      "base": "f03_rw_5",
+      "grid": {
+        "number_of_particles": [
+          512,
+          1024
+        ]
+      },
+      "note": "Particle density: femoral head / malleolus get few particles at 256"
+    },
+    {
+      "type": "kfold",
+      "bone": "femur",
+      "candidates": [
+        "defaults",
+        "f03_rw_5"
+      ],
+      "particles": 512,
+      "k": 5,
+      "seed": 0
+    },
+    {
+      "type": "variant",
+      "bone": "tibia",
+      "name": "t01_defaults",
+      "base": "defaults",
+      "note": "ShapeWorks defaults, 256 particles, regularization 5 % (re-run on this machine)"
+    },
+    {
+      "type": "variant",
+      "bone": "tibia",
+      "name": "t03_rw_5",
+      "base": "defaults",
+      "set": {
+        "iterations_per_split": 3000,
+        "relative_weighting": 5
+      },
+      "note": "round 3 base (re-run on this machine)"
+    },
+    {
+      "type": "factorial",
+      "bone": "tibia",
+      "prefix": "t06",
+      "base": "t03_rw_5",
+      "factors": {
+        "relative_weighting": [
+          2,
+          5
+        ],
+        "optimization_iterations": [
+          1000,
+          3000
+        ],
+        "multiscale": [
+          false,
+          true
+        ],
+        "initial_relative_weighting": [
+          0.05,
+          0.01
+        ]
+      },
+      "note": "Round 4 as a full factorial: relative weighting x optimization iterations x multiscale x initial relative weighting. The combination equal to the base is a repeat run (noise check)."
+    },
+    {
+      "type": "grid",
+      "bone": "tibia",
+      "name": "t07_np",
+      "base": "t03_rw_5",
+      "grid": {
+        "number_of_particles": [
+          512,
+          1024
+        ]
+      },
+      "note": "Particle density: femoral head / malleolus get few particles at 256"
+    },
+    {
+      "type": "kfold",
+      "bone": "tibia",
+      "candidates": [
+        "defaults",
+        "t03_rw_5"
+      ],
+      "particles": 512,
+      "k": 5,
+      "seed": 0
+    },
+    {
+      "type": "external",
+      "bone": "tibia",
+      "models": [
+        "t01_defaults",
+        "t03_rw_5",
+        "t07_np_512"
+      ]
+    }
+  ]
+}

@@ -26,7 +26,7 @@ Each trial: groom (cached) -> `shapeworks optimize` in its own folder -> metrics
 model is also used for leave-one-out bone reconstruction from the landmarks with the WP5
 reconstruction code (recon_eval.py); its errors (recon_surf_mean_mm, ...) can be given weights in
 objective_weights like any other metric. Results: <output_dir>/<study>/trials.csv, best_trial.json,
-trials/<id>/trial.swproj (opens in ShapeWorks Studio).
+trials/<id>/<id>.swproj (opens in ShapeWorks Studio).
 """
 from __future__ import annotations
 
@@ -287,6 +287,10 @@ class Runner:
 
     def reference_eigenvalue(self, n_particles: int, groom_p: dict) -> float:
         """Largest covariance eigenvalue at this particle count, from a pilot run (cached)."""
+        with pipe.file_lock(self.eig_file.with_suffix(".lock")):  # parallel jobs: one pilot only
+            return self._reference_eigenvalue(n_particles, groom_p)
+
+    def _reference_eigenvalue(self, n_particles: int, groom_p: dict) -> float:
         cache = json.loads(self.eig_file.read_text()) if self.eig_file.exists() else {}
         key = str(n_particles)
         if key in cache:
@@ -416,6 +420,10 @@ class Runner:
 
     # ------------------------------------------------------------------ bookkeeping
     def _append_csv(self, row: dict) -> None:
+        with pipe.file_lock(self.csv_path.with_suffix(".lock")):
+            self._append_csv_locked(row)
+
+    def _append_csv_locked(self, row: dict) -> None:
         rows = []
         if self.csv_path.exists():
             with open(self.csv_path, newline="") as f:
@@ -439,7 +447,7 @@ class Runner:
         if not rows:
             return None
         best = min(rows, key=lambda r: float(r["score"]))
-        best["project_file"] = str(Path(best["trial_dir"]) / "trial.swproj")
+        best["project_file"] = str(pipe.project_file(Path(best["trial_dir"])))
         with open(self.study_dir / "best_trial.json", "w") as f:
             json.dump(best, f, indent=2)
         return best

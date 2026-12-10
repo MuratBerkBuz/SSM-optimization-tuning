@@ -11,7 +11,7 @@ The two bones run in parallel. Variants that already exist are skipped, so re-ru
 interruption continues where it stopped (delete a half-finished trials/<name> folder first).
 
 Output: runs/<bone>_round4.log (full log), runs/<bone>_R_manual/tuning_log.md (comparison tables),
-runs/<bone>_R_manual/trials/<name>/ (trial.swproj for Studio, diag/*.png).
+runs/<bone>_R_manual/trials/<name>/ (<name>.swproj for Studio, diag/*.png).
 Closing PyCharm (or pressing Stop) stops the run.
 """
 from __future__ import annotations

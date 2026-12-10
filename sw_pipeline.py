@@ -35,6 +35,54 @@ def find_shapeworks_exe(configured: str | None = None) -> str:
     )
 
 
+class _FallbackLock:
+    """Inter-process lock on a file (used when the 'filelock' package is missing)."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        self.fh = None
+
+    def __enter__(self):
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self.fh = open(self.path, "a+")
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                try:
+                    self.fh.seek(0)
+                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    time.sleep(1)
+        else:
+            import fcntl
+            fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if os.name == "nt":
+                import msvcrt
+                self.fh.seek(0)
+                msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.fh.fileno(), fcntl.LOCK_UN)
+        finally:
+            self.fh.close()
+
+
+def file_lock(path):
+    """Context manager: exclusive lock between processes (parallel batch jobs on the same study).
+    The OS releases it when a process dies, so a killed run never leaves a stale lock."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        from filelock import FileLock
+        return FileLock(str(path))
+    except ImportError:
+        return _FallbackLock(path)
+
+
 def sw_str(value) -> str:
     """ShapeWorks project files store every parameter as a string."""
     if isinstance(value, bool):
@@ -150,7 +198,11 @@ def run_groom(source_proj: dict, groom_params: dict, cache_root: Path, exe: str,
     Returns the path of the groomed project file.
     """
     key = _hash({"subjects": [r["name"] for r in source_proj["data"]], "groom": groom_params})
-    gdir = cache_root / f"groom_{key}"
+    with file_lock(cache_root / f"groom_{key}.lock"):  # parallel jobs: groom once, others wait
+        return _run_groom_locked(source_proj, groom_params, cache_root / f"groom_{key}", exe, timeout_s)
+
+
+def _run_groom_locked(source_proj: dict, groom_params: dict, gdir: Path, exe: str, timeout_s: float) -> Path:
     proj_file = gdir / "groom.swproj"
     done_flag = gdir / "DONE"
     if done_flag.exists():
@@ -186,9 +238,20 @@ def run_groom(source_proj: dict, groom_params: dict, cache_root: Path, exe: str,
     return proj_file
 
 
+def project_file(trial_dir: Path) -> Path:
+    """The project file of a trial folder: <folder name>.swproj (older runs: trial.swproj)."""
+    trial_dir = Path(trial_dir)
+    for c in (trial_dir / f"{trial_dir.name}.swproj", trial_dir / "trial.swproj"):
+        if c.exists():
+            return c
+    found = sorted(trial_dir.glob("*.swproj"))
+    return found[0] if len(found) == 1 else trial_dir / f"{trial_dir.name}.swproj"
+
+
 def run_optimize(groomed_proj_file: Path, opt_params: dict, trial_dir: Path, exe: str,
-                 timeout_s: float) -> tuple[Path, float]:
-    """Create a trial project from a groomed project, set optimize params and run optimize."""
+                 timeout_s: float, name: str | None = None) -> tuple[Path, float]:
+    """Create a trial project from a groomed project, set optimize params and run optimize.
+    The project file is named <name or folder name>.swproj so projects are distinguishable in Studio."""
     trial_dir.mkdir(parents=True, exist_ok=True)
     gdir = groomed_proj_file.parent
     with open(groomed_proj_file, "r", encoding="utf-8") as f:
@@ -206,7 +269,7 @@ def run_optimize(groomed_proj_file: Path, opt_params: dict, trial_dir: Path, exe
         proj["optimize"][k] = sw_str(v)
     proj["optimize"]["optimize_output_prefix"] = "<project>_particles"
 
-    proj_file = trial_dir / "trial.swproj"
+    proj_file = trial_dir / f"{name or trial_dir.name}.swproj"
     with open(proj_file, "w", encoding="utf-8") as f:
         json.dump(proj, f, indent=4)
 

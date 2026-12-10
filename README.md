@@ -2,6 +2,59 @@
 
 Python: `C:\Users\Murat Berk\.conda\envs\shapeworks\python.exe` (ShapeWorks 6.7, optuna installed).
 
+## Long unattended runs (Linux PC): `batch.py`
+
+`batch.py` runs a job file (`jobs/*.json`) with several tasks at a time, waits for dependencies,
+skips finished tasks (an interrupted batch continues) and summarizes at the end. In PyCharm: set
+`JOB_FILE` at the top of `batch.py` (default `jobs/night2.json`) and press Run, or
+`python batch.py jobs/night2.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
+`kfold`, `external` - see the docstring of `batch.py`. A factor key joined with `+` sets several
+parameters to the same value (`"iterations_per_split+optimization_iterations"` -> `it8000`).
+`jobs/smoke.json` is a 10-minute test. A variant whose `result.json` says it failed is run again.
+
+`jobs/night1.json` (45 tasks, 3 at a time, 2.2 h on the Linux PC): per bone the defaults and round-3
+base, a 2x2x2x2 factorial (relative weighting x optimization iterations x multiscale x initial
+relative weighting), the base at 512 and 1024 particles, a 5-fold held-out test of defaults vs the
+base at 512 particles; the external VSD test for three tibia models.
+
+`jobs/night2.json` (69 tasks, 3 at a time, estimated 18-22 h): variations around R052/R054
+(512 particles, initial relative weighting 0.05, regularization 1000 -> 10) as a 4x4x2 factorial per
+bone: relative weighting {6, 8, 12, 16} x iterations {6000, 8000, 12000, 16000} (iterations per
+split = optimization iterations) x multiscale {off, on} -> `f10_rw8_it8000_ms0` etc.
+`rw8_it8000_ms0` repeats R052/R054 on the Linux machine. Femur: 5-fold held-out test of
+rw8/it8000, rw6/it6000, rw16/it16000 and rw8/it8000 with multiscale. Tibia: VSD test of all 32.
+
+Project files are named after their folder (`f10_rw8_it8000_ms0/f10_rw8_it8000_ms0.swproj`, k-fold
+models `<label>_fold<i>.swproj`), so they can be told apart in Studio. `rename_projects.py` renames
+old `trial.swproj` files the same way; the scripts read both names.
+
+Results: `runs/batches/<job>/variants_summary.csv`, `status.json`, `logs/`. To inspect a model in
+Studio, copy the whole `runs/<bone>_R_manual` folder to the Windows PC (paths inside are relative).
+Parallel tasks on the same bone share groom caches and pilot runs through file locks.
+
+## Held-out tests (final comparison only, never for tuning)
+
+**K-fold held-out (`kfold_eval.py`)**: for each fold, ShapeWorks optimize is re-run without the fold;
+its bones are reconstructed from their landmarks and compared with their groomed meshes. Unlike the
+LOO above, the held-out bones never influence the correspondence. Same folds for all candidates
+(seed 0), so `--compare` gives paired differences with a 95 % CI per candidate.
+
+```
+python kfold_eval.py --config configs/femur.json --candidates defaults f03_rw_5 --particles 512
+python kfold_eval.py --config configs/femur.json --compare
+```
+
+**External tibia test (`external_test.py`)**: the 26 VSD right tibias in `../Tibia_R_vsd_for_testing`
+(`external_test.dir` in `configs/tibia.json`), groomed with the training groom settings, reconstructed
+from their 8 landmarks by a model built from all training tibias. `landmark_qc.csv` checks each test
+bone's landmarks (distance to its surface, inter-landmark distances vs the training set).
+Reconstructed meshes are saved as STL. Caveat: training (Keast et al.) and test (VSD) come from
+different sources, so the error includes the dataset difference.
+
+```
+python external_test.py --config configs/tibia.json --models t01_defaults t03_rw_5
+```
+
 ## Manual, diagnosis-driven tuning (main method from v6 on)
 
 The automatic searches (v4, v5) picked winners largely by chance and produced models whose PCA modes
@@ -20,7 +73,7 @@ python run_variant.py --config configs/femur.json --summary
 - Every variant is evaluated with the model metrics, the LOO reconstruction and the diagnostics,
   printed next to its base with (+)/(-) per metric, and appended to `runs/<bone>_R_manual/tuning_log.md`.
   Write what you saw in Studio under "observation / decision" there: that file documents the tuning.
-- Results: `runs/<bone>_R_manual/trials/<name>/` (`trial.swproj` for Studio, `diag/*.png`, `recon/`).
+- Results: `runs/<bone>_R_manual/trials/<name>/` (`<name>.swproj` for Studio, `diag/*.png`, `recon/`).
 
 ShapeWorks tips → what to change:
 
@@ -48,7 +101,7 @@ Per model, in `diag/`: `diagnostics.json`, `diagnostics_particles.csv`, `mean_pa
   a radius of a landmark: femur `femoral_head` (FHC, 35 mm), tibia `medial_malleolus` (MM, 25 mm).
   `diag_region_*.png` zooms in, with arrows for the motion along each mode.
 
-Standalone: `python diagnostics.py <trial.swproj> --config configs/femur.json`.
+Standalone: `python diagnostics.py <project.swproj> --config configs/femur.json`.
 
 ## How to run the automatic search (v4/v5, kept for reference)
 
@@ -128,7 +181,7 @@ writes `recon.json` into each trial folder and `recon_ranking.csv` next to the c
 - `runs/<bone>_R_v5_recon/trials.csv` (stage A) and `runs/<bone>_R_v5_recon_stageB/trials.csv`
   (stage B; v4 folders: old score):
   one row per trial with all parameters, derived regularization values and metrics.
-- `best_trial.json` points to the best `trial.swproj` (opens in ShapeWorks Studio).
+- `best_trial.json` points to the best trial's `.swproj` (opens in ShapeWorks Studio).
 - Grooms are cached in `groom_cache/`.
 
 Caveat: with `use_landmarks=true` ShapeWorks starts particles at the landmarks, so the landmark

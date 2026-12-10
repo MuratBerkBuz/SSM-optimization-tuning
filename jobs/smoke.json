@@ -1,0 +1,46 @@
+{
+  "workers": 2,
+  "jobs": [
+    {
+      "type": "variant",
+      "bone": "tibia",
+      "name": "zz_smoke_base",
+      "base": "defaults",
+      "set": {
+        "number_of_particles": 64,
+        "iterations_per_split": 100,
+        "optimization_iterations": 100
+      },
+      "note": "batch smoke test"
+    },
+    {
+      "type": "grid",
+      "bone": "tibia",
+      "name": "zz_smoke_rw",
+      "base": "zz_smoke_base",
+      "grid": {
+        "relative_weighting": [
+          2,
+          5
+        ]
+      },
+      "note": "batch smoke test"
+    },
+    {
+      "type": "external",
+      "bone": "tibia",
+      "models": [
+        "zz_smoke_base"
+      ]
+    },
+    {
+      "type": "kfold",
+      "bone": "tibia",
+      "candidates": [
+        "zz_smoke_base"
+      ],
+      "k": 3,
+      "seed": 0
+    }
+  ]
+}

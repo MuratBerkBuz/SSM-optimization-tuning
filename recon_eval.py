@@ -34,6 +34,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sw_pipeline as pipe  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 DEFAULT_CODE_DIR = (HERE / "../../WP5_reconstruction/code").resolve()
 
@@ -76,7 +79,7 @@ def settings(cfg_section: dict | None, config_dir: Path | None = None) -> dict:
     return s
 
 
-def evaluate_reconstruction(proj_file, out_dir=None, **kw) -> dict:
+def evaluate_reconstruction(proj_file, out_dir=None, save_meshes=False, **kw) -> dict:
     """LOO reconstruction errors of the model in proj_file. Returns flat metrics (mm)."""
     s = settings(kw)
     w = wp5(s["code_dir"])
@@ -124,6 +127,8 @@ def evaluate_reconstruction(proj_file, out_dir=None, **kw) -> dict:
                    "landmark_rms": lm_rms, "reference": subjects[ref].name}
             row.update(w.mesh.surface_distance_metrics(mesh, true_mesh))
             rows.append(row)
+            if save_meshes and out_dir is not None and method == "ssm_fit" and lam == primary:
+                w.mesh.write_stl(Path(out_dir) / "meshes" / f"{held.name}_LOO_reconstructed.stl", mesh)
 
     def mean_of(method, key, lam=None):
         v = [r[key] for r in rows if r["method"] == method and (lam is None or r["lam"] == lam)]
@@ -160,6 +165,95 @@ def evaluate_reconstruction(proj_file, out_dir=None, **kw) -> dict:
     return out
 
 
+# --------------------------------------------------------------------------- new bones
+def load_training_model(proj_file, code_dir=None):
+    """Training side of a reconstruction: subjects, world particles (S, N, 3) and
+    world-frame landmarks (S, K, 3) of an optimized project."""
+    w = wp5(code_dir or DEFAULTS["code_dir"])
+    subjects, _ = w.io.read_project(Path(proj_file))
+    shapes = np.stack([s_.load_world_particles() for s_ in subjects])
+    n_lm = len(w.io.read_particles(subjects[0].landmarks_file))
+    lm_world = np.stack([w.io.apply_transform(s_.local_to_world, w.io.read_landmark_coords(s_.landmarks_file, n_lm))
+                         for s_ in subjects])
+    return subjects, shapes, lm_world
+
+
+def reconstruct_new(proj_file, targets, out_dir=None, save_meshes=False, **kw) -> tuple[list[dict], dict]:
+    """Reconstruct bones that are NOT in the model from their landmarks and compare with their meshes.
+
+    proj_file: optimized training project (all its subjects form the model).
+    targets:   list of dicts {"name", "landmarks" (K, 3) in the bone's own frame, "mesh": path of
+               the true mesh (.vtk/.stl) in that same frame}.
+    Returns (per bone x method x lambda rows, summary).
+    """
+    s = settings(kw)
+    w = wp5(s["code_dir"])
+    subjects, shapes, lm_world = load_training_model(proj_file, s["code_dir"])
+    align = w.io.default_align(subjects) if s["align"] == "auto" else s["align"]
+    lambdas = [float(x) for x in s["lambdas"]]
+    primary = float(s["primary_lambda"])
+    if primary not in lambdas:
+        lambdas.append(primary)
+
+    model = w.model.ShapeModel.from_particles(shapes, n_modes=s["n_modes"])
+    sel = w.model.landmark_weights(shapes, lm_world, s["neighbors"])
+    ref = int(np.argmin([np.linalg.norm(x - model.mean) for x in shapes]))
+    ref_mesh = w.mesh.read_vtk(subjects[ref].groomed).transformed(subjects[ref].local_to_world)
+
+    rows = []
+    for t in targets:
+        lm = np.asarray(t["landmarks"], float)
+        true_mesh = w.mesh.read_mesh(t["mesh"])
+        cands = []
+        for lam in lambdas:
+            fit = model.fit_landmarks(lm, sel, lam, align=align)
+            cands.append(("ssm_fit", lam, fit))
+        if s["baselines"]:
+            cands.append(("mean_shape", np.nan, model.fit_landmarks(lm, sel, 1e12, align=align)))
+        for method, lam, fit in cands:
+            to_frame = np.linalg.inv(fit.transform)
+            mesh = w.mesh.warp_mesh(ref_mesh, shapes[ref], fit.particles).transformed(to_frame)
+            row = {"subject": t["name"], "method": method, "lam": lam, "align": align,
+                   "landmark_rms": fit.landmark_rms, "reference": subjects[ref].name,
+                   "max_abs_b_sd": float(np.max(np.abs(fit.b) / np.sqrt(model.eigenvalues)))}
+            row.update(w.mesh.surface_distance_metrics(mesh, true_mesh))
+            rows.append(row)
+            if save_meshes and out_dir is not None and method == "ssm_fit" and lam == primary:
+                w.mesh.write_stl(Path(out_dir) / "meshes" / f"{t['name']}_reconstructed.stl", mesh)
+
+    def mean_of(method, key, lam=None):
+        v = [r[key] for r in rows if r["method"] == method and (lam is None or r["lam"] == lam)]
+        return float(np.mean(v)) if v else None
+
+    per_lam = {lam: mean_of("ssm_fit", "surf_mean", lam) for lam in lambdas}
+    prim = [r for r in rows if r["method"] == "ssm_fit" and r["lam"] == primary]
+    summ = {
+        "n_bones": len(targets),
+        "surf_mean_mm": per_lam[primary],
+        "surf_mean_sd_mm": float(np.std([r["surf_mean"] for r in prim], ddof=1)) if len(prim) > 1 else None,
+        "surf_p95_mm": mean_of("ssm_fit", "surf_p95", primary),
+        "hausdorff_mm": mean_of("ssm_fit", "hausdorff", primary),
+        "landmark_rms_mm": mean_of("ssm_fit", "landmark_rms", primary),
+        "worst_bone_mm": max(r["surf_mean"] for r in prim),
+        "worst_bone": max(prim, key=lambda r: r["surf_mean"])["subject"],
+        "best_lambda": min(per_lam, key=per_lam.get),
+    }
+    for lam, v in per_lam.items():
+        summ[f"surf_mean_lam{lam:g}_mm"] = v
+    if s["baselines"]:
+        summ["mean_shape_mm"] = mean_of("mean_shape", "surf_mean")
+
+    if out_dir is not None:
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with open(out_dir / "errors.csv", "w", newline="") as f:
+            wr = csv.DictWriter(f, fieldnames=list(rows[0]))
+            wr.writeheader()
+            wr.writerows(rows)
+        (out_dir / "summary.json").write_text(json.dumps(summ, indent=2))
+    return rows, summ
+
+
 # --------------------------------------------------------------------------- standalone
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -192,7 +286,7 @@ def main(argv=None):
             m = json.loads(cached.read_text())
         else:
             print(f"trial {r['trial']}: reconstructing ...", flush=True)
-            m = evaluate_reconstruction(tdir / "trial.swproj", tdir, **s)
+            m = evaluate_reconstruction(pipe.project_file(tdir), tdir, **s)
         print(f"trial {r['trial']:>12}: recon {m['recon_surf_mean_mm']:.3f} mm "
               f"(best lambda {m['recon_best_lambda']:g}: {m['recon_surf_mean_best_lambda_mm']:.3f}; "
               f"oracle {m.get('recon_oracle_mm', float('nan')):.3f}; "

@@ -1,0 +1,118 @@
+{
+  "workers": 3,
+  "jobs": [
+    {
+      "type": "factorial",
+      "bone": "femur",
+      "prefix": "f10",
+      "base": "defaults",
+      "set": {
+        "number_of_particles": 512,
+        "initial_relative_weighting": 0.05,
+        "starting_regularization": 1000,
+        "ending_regularization": 10
+      },
+      "factors": {
+        "relative_weighting": [
+          6,
+          8,
+          12,
+          16
+        ],
+        "iterations_per_split+optimization_iterations": [
+          6000,
+          8000,
+          12000,
+          16000
+        ],
+        "multiscale": [
+          false,
+          true
+        ]
+      },
+      "note": "Variations around R052/R054 (512 particles, initial relative weighting 0.05, regularization 1000 -> 10): relative weighting x iterations (iterations per split = optimization iterations) x multiscale. rw8_it8000_ms0 repeats R052/R054 on this machine (ShapeWorks version check)."
+    },
+    {
+      "type": "kfold",
+      "bone": "femur",
+      "k": 5,
+      "seed": 0,
+      "candidates": [
+        "f10_rw8_it8000_ms0",
+        "f10_rw6_it6000_ms0",
+        "f10_rw16_it16000_ms0",
+        "f10_rw8_it8000_ms1"
+      ],
+      "particles": 512
+    },
+    {
+      "type": "factorial",
+      "bone": "tibia",
+      "prefix": "t10",
+      "base": "defaults",
+      "set": {
+        "number_of_particles": 512,
+        "initial_relative_weighting": 0.05,
+        "starting_regularization": 1000,
+        "ending_regularization": 10
+      },
+      "factors": {
+        "relative_weighting": [
+          6,
+          8,
+          12,
+          16
+        ],
+        "iterations_per_split+optimization_iterations": [
+          6000,
+          8000,
+          12000,
+          16000
+        ],
+        "multiscale": [
+          false,
+          true
+        ]
+      },
+      "note": "Variations around R052/R054 (512 particles, initial relative weighting 0.05, regularization 1000 -> 10): relative weighting x iterations (iterations per split = optimization iterations) x multiscale. rw8_it8000_ms0 repeats R052/R054 on this machine (ShapeWorks version check)."
+    },
+    {
+      "type": "external",
+      "bone": "tibia",
+      "models": [
+        "t10_rw6_it6000_ms0",
+        "t10_rw6_it6000_ms1",
+        "t10_rw6_it8000_ms0",
+        "t10_rw6_it8000_ms1",
+        "t10_rw6_it12000_ms0",
+        "t10_rw6_it12000_ms1",
+        "t10_rw6_it16000_ms0",
+        "t10_rw6_it16000_ms1",
+        "t10_rw8_it6000_ms0",
+        "t10_rw8_it6000_ms1",
+        "t10_rw8_it8000_ms0",
+        "t10_rw8_it8000_ms1",
+        "t10_rw8_it12000_ms0",
+        "t10_rw8_it12000_ms1",
+        "t10_rw8_it16000_ms0",
+        "t10_rw8_it16000_ms1",
+        "t10_rw12_it6000_ms0",
+        "t10_rw12_it6000_ms1",
+        "t10_rw12_it8000_ms0",
+        "t10_rw12_it8000_ms1",
+        "t10_rw12_it12000_ms0",
+        "t10_rw12_it12000_ms1",
+        "t10_rw12_it16000_ms0",
+        "t10_rw12_it16000_ms1",
+        "t10_rw16_it6000_ms0",
+        "t10_rw16_it6000_ms1",
+        "t10_rw16_it8000_ms0",
+        "t10_rw16_it8000_ms1",
+        "t10_rw16_it12000_ms0",
+        "t10_rw16_it12000_ms1",
+        "t10_rw16_it16000_ms0",
+        "t10_rw16_it16000_ms1"
+      ]
+    }
+  ]
+}

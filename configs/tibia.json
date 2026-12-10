@@ -221,5 +221,8 @@
             "use_normals": "0",
             "use_geodesic_distance": false
         }
+    },
+    "external_test": {
+        "dir": "../../Tibia_R_vsd_for_testing"
     }
 }

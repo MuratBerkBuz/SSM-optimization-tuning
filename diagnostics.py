@@ -31,7 +31,7 @@ Output (into out_dir): diagnostics.json (summary), diagnostics_particles.csv (pe
 mean_particles_diag.vtk (point cloud with all per-particle values, opens in ParaView),
 diag_modes.png and diag_spacing_normals.png (quick views of the mean shape, coloured).
 
-Standalone:  python diagnostics.py <trial.swproj> [--config configs/femur.json] [--out dir]
+Standalone:  python diagnostics.py <project.swproj> [--config configs/femur.json] [--out dir]
 """
 from __future__ import annotations
 

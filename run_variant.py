@@ -21,7 +21,7 @@ Parameters are ShapeWorks optimize names, plus
   starting_regularization_frac  start = frac x largest covariance eigenvalue (measured once per
   regularization_ratio          particle count by a pilot run), end = start / ratio.
 Setting starting_regularization / ending_regularization directly overrides the fractions.
-Results: runs/<bone>_R_manual/trials/<name>/ (trial.swproj opens in Studio; diag/*.png; recon/).
+Results: runs/<bone>_R_manual/trials/<name>/ (<name>.swproj opens in Studio; diag/*.png; recon/).
 """
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import sw_pipeline as pipe  # noqa: E402
 from run_param_search import Runner, keep_awake, load_config, parse_value  # noqa: E402
 
 # columns of the comparison table: (key, label, lower is better?)
@@ -70,6 +71,23 @@ def manual_cfg(cfg: dict) -> dict:
     man = cfg.get("manual", {})
     c["study_name"] = man.get("study_name", cfg["study_name"].split("_v")[0] + "_manual")
     return c
+
+
+def resolve_trial(cfg: dict, spec: str) -> Path:
+    """Trial folder from 'f03_rw_5' (manual study), 'tibia_R_v4_stageB/A0051_P512' (any study in
+    runs/), or a path to a trial folder / its .swproj."""
+    p = Path(spec)
+    if p.suffix == ".swproj":
+        p = p.parent
+    if p.is_dir() and pipe.project_file(p).exists():
+        return p.resolve()
+    out_root = (Path(cfg["_config_dir"]) / cfg["output_dir"]).resolve()
+    cands = [out_root / spec.split("/")[0] / "trials" / spec.split("/")[1]] if "/" in spec else []
+    cands.append(out_root / manual_cfg(cfg)["study_name"] / "trials" / spec)
+    for c in cands:
+        if pipe.project_file(c).exists():
+            return c
+    raise SystemExit(f"model '{spec}' not found (looked in {[str(c) for c in cands]})")
 
 
 def load_variant(study_dir: Path, name: str) -> dict:
@@ -204,7 +222,7 @@ def main(argv=None):
     table = compare_table(cfg, rows)
     print("\n" + table + "\n(+)/(-): better/worse than " + (args.base if b_res else "the first column"))
     log = runner.study_dir / "tuning_log.md"
-    with open(log, "a", encoding="utf-8") as f:
+    with pipe.file_lock(log.with_suffix(".lock")), open(log, "a", encoding="utf-8") as f:
         f.write(f"\n## {', '.join(n for n, _, _ in done)}  ({datetime.now():%Y-%m-%d %H:%M})\n\n")
         f.write(f"- base: `{args.base}`\n- why: {args.note or '-'}\n")
         for n, r, ch in done:
