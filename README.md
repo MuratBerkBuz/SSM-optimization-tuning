@@ -6,8 +6,8 @@ Python: `C:\Users\Murat Berk\.conda\envs\shapeworks\python.exe` (ShapeWorks 6.7,
 
 `batch.py` runs a job file (`jobs/*.json`) with several tasks at a time, waits for dependencies,
 skips finished tasks (an interrupted batch continues) and summarizes at the end. In PyCharm: set
-`JOB_FILE` at the top of `batch.py` (default `jobs/night3.json`) and press Run, or
-`python batch.py jobs/night3.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
+`JOB_FILE` at the top of `batch.py` (default `jobs/night4.json`) and press Run, or
+`python batch.py jobs/night4.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
 `kfold`, `external` - see the docstring of `batch.py`. A factor key joined with `+` sets several
 parameters to the same value (`"iterations_per_split+optimization_iterations"` -> `it8000`).
 `jobs/smoke.json` is a 10-minute test. A variant whose `result.json` says it failed is run again.
@@ -35,6 +35,17 @@ rw8/it8000, rw6/it6000, rw16/it16000 and rw8/it8000 with multiscale. Tibia: VSD 
   learned on the training bones) -> `runs/<bone>_landmarks/<label>/summary.txt` and plots.
 Both scripts can also be run alone (see their docstrings); `landmark_study.py` takes 30-60 min per
 study and also runs on Windows.
+
+`jobs/night4.json` (15 tasks, 3 at a time, estimated 13-16 h): the mixed tibia data set.
+`make_mixed_dataset.py` aligns the 26 VSD tibias rigidly by their landmarks onto the Keast reference
+(the same alignment as data_aligned_tibia_R) and writes all 56 bones to `../data_aligned_tibia_mix_R`
+(config `configs/tibiamix.json`, outputs under `runs/tibiamix_*`). All runs use the R054 settings.
+- 5-fold over all 56 tibias -> held-out error of Keast and VSD bones from a mixed model,
+- `keast_plus_vsd`: the 30 Keast bones + 0/3/6/10/15/21 VSD bones, tested on 5 held-out VSD bones
+  (6 repeats) -> how many bones of the new data set are needed,
+- `vsd_only`: 5-21 VSD bones only, on the same test bones (same seeds) -> do the Keast bones help or
+  hurt for VSD bones,
+- landmark study on the mixed fold models.
 
 Project files are named after their folder (`f10_rw8_it8000_ms0/f10_rw8_it8000_ms0.swproj`, k-fold
 models `<label>_fold<i>.swproj`), so they can be told apart in Studio. `rename_projects.py` renames

@@ -16,6 +16,12 @@ For each repeat r (random seed r):
       --sizes 5 8 12 16 20 23 --test-size 5 --external
   python learning_curve.py --config configs/tibia.json --summarize           # table + plot
 
+Mixed data (configs/tibiamix.json): --pool REGEX restricts test bones and added bones to the
+matching names, --always REGEX puts the matching bones in EVERY training set; sizes then count the
+added pool bones (0 allowed). Example - how many VSD bones must be added to the 30 Keast bones:
+  python learning_curve.py --config configs/tibiamix.json --candidate defaults --set ... \
+      --always cortical-remesh --pool _Tibia_R --sizes 0 3 6 10 15 21 --test-size 5 --label keast_plus_vsd
+
 Candidate: 'defaults', a manual variant, or <study>/<trial> (as in kfold_eval.py); --set overrides.
 A finished (repeat, size) is skipped, so an interrupted run continues where it stopped.
 
@@ -46,7 +52,7 @@ from run_variant import apply_sets, manual_cfg  # noqa: E402
 
 
 def split(names: list[str], test_size: int, seed: int) -> tuple[list[str], list[str]]:
-    """Test bones and the shuffled training pool of one repeat."""
+    """Test bones and the shuffled training pool of one repeat (names: the pool only)."""
     order = [str(n) for n in np.random.default_rng(1000 + seed).permutation(sorted(names))]
     return sorted(order[:test_size]), order[test_size:]
 
@@ -62,7 +68,9 @@ def targets_of(gfile: Path, subj: dict, names: list[str]) -> list[dict]:
 
 
 def run(cfg: dict, spec: str, sets: list[str], sizes: list[int], repeats: list[int], test_size: int,
-        external: bool, rc: dict, out_root: Path) -> None:
+        external: bool, rc: dict, out_root: Path, pool_re: str | None = None, always_re: str | None = None,
+        label: str | None = None) -> None:
+    import re
     kcfg = dict(manual_cfg(cfg))
     kcfg["study_name"] = f"{bone_of(cfg)}_kfold"          # share the groom cache with kfold_eval
     kcfg["reconstruction"] = dict(cfg.get("reconstruction", {}), enabled=False)
@@ -72,38 +80,44 @@ def run(cfg: dict, spec: str, sets: list[str], sizes: list[int], repeats: list[i
     subj = {r["name"]: r for r in json.loads(gfile.read_text(encoding="utf-8"))["data"]}
     opt_p = apply_sets(candidate_params(cfg, spec), sets)
     sw_opt, derived = runner.to_shapeworks(opt_p, groom_p)
-    label = spec.replace("/", "__") + f"_P{opt_p['number_of_particles']}"
+    label = label or spec.replace("/", "__") + f"_P{opt_p['number_of_particles']}"
+    always = sorted(n for n in subj if always_re and re.search(always_re, n))
+    pool_names = [n for n in subj if n not in always and (not pool_re or re.search(pool_re, n))]
     ext_targets = None
     if external:
         test_dir = (Path(cfg["_config_dir"]) / cfg.get("external_test", {}).get("dir", "")).resolve()
         ext_targets = groom_test_set(cfg, test_dir, (Path(cfg["_config_dir"]) / cfg["output_dir"]).resolve()
                                      / f"{bone_of(cfg)}_external")
-    pool_max = len(subj) - test_size
-    bad = [n for n in sizes if n > pool_max or n < 3]
+    pool_max = len(pool_names) - test_size
+    bad = [n for n in sizes if n > pool_max or n + len(always) < 3]
     if bad:
-        raise SystemExit(f"sizes {bad} impossible: {len(subj)} bones, test size {test_size} -> 3..{pool_max}")
+        raise SystemExit(f"sizes {bad} impossible: pool of {len(pool_names)} bones, test size {test_size}, "
+                         f"{len(always)} always in training -> {max(0, 3 - len(always))}..{pool_max}")
     cdir = out_root / label
     cdir.mkdir(parents=True, exist_ok=True)
     (cdir / "candidate.json").write_text(json.dumps({"candidate": spec, "optimize": opt_p,
                                                      "shapeworks_optimize": sw_opt, **derived,
-                                                     "test_size": test_size}, indent=2))
+                                                     "test_size": test_size, "always_in_training": always,
+                                                     "pool": sorted(pool_names)}, indent=2))
     lam = float(rc["primary_lambda"])
     for r in repeats:
-        test, pool = split(list(subj), test_size, r)
+        test, pool = split(pool_names, test_size, r)
         for n in sorted(sizes):
-            train = sorted(pool[:n])
+            train = sorted(always + pool[:n])
             ndir = cdir / f"rep{r}" / f"N{n}"
             done = ndir / "row.json"
             if done.exists():
                 print(f"[{label}] repeat {r}, N={n}: already done", flush=True)
                 continue
             t0 = time.time()
-            print(f"[{label}] repeat {r}, N={n}: optimize on {n} bones, test {test}", flush=True)
-            sub = subset_project(gfile, train, f"lc_t{test_size}_r{r}_N{n}")
+            print(f"[{label}] repeat {r}, N={n}: optimize on {len(train)} bones, test {test}", flush=True)
+            tag = f"lc_t{test_size}_r{r}_N{n}" + (f"_{label}" if always or pool_re else "")
+            sub = subset_project(gfile, train, tag)
             proj, t_opt = pipe.run_optimize(sub, sw_opt, ndir, runner.exe, runner.timeouts["optimize"],
                                             name=f"{label}_r{r}_N{n}")
             _, s_int = recon_eval.reconstruct_new(proj, targets_of(gfile, subj, test), ndir / "recon", **rc)
             row = {"model": f"{label}_r{r}_N{n}", "label": label, "repeat": r, "n_train": n,
+                   "n_train_total": len(train),
                    "test_bones": " ".join(test), "train_bones": " ".join(train),
                    "internal_mm": s_int["surf_mean_mm"], "internal_mean_shape_mm": s_int.get("mean_shape_mm"),
                    "optimize_time_s": round(t_opt, 1)}
@@ -185,7 +199,9 @@ def summarize(out_root: Path, lam: float) -> None:
         wr = csv.DictWriter(f, fieldnames=cols)
         wr.writeheader()
         wr.writerows(summ)
-    ax.set_xlabel("number of training bones")
+    mixed = any(r.get("n_train_total") not in (None, "", r["n_train"]) for r in rows)
+    ax.set_xlabel("number of added pool bones (on top of the bones always in training)" if mixed
+                  else "number of training bones")
     ax.set_ylabel(f"mean surface distance (mm), lambda {lam:g}")
     ax.set_title(f"Learning curve ({out_root.name.split('_')[0]}), mean +- SD over repeats")
     ax.grid(alpha=0.3)
@@ -210,6 +226,9 @@ def main(argv=None):
     ap.add_argument("--repeats", nargs="+", type=int, default=[0, 1, 2, 3])
     ap.add_argument("--test-size", type=int, default=5)
     ap.add_argument("--external", action="store_true", help="also reconstruct the external test set (tibia VSD)")
+    ap.add_argument("--pool", default=None, help="regex: only these bones are test bones / added bones")
+    ap.add_argument("--always", default=None, help="regex: these bones are in every training set")
+    ap.add_argument("--label", default=None, help="name of the output folder (default: candidate_P<n>)")
     ap.add_argument("--summarize", action="store_true", help="table + plot of finished results and exit")
     args = ap.parse_args(argv)
 
@@ -223,7 +242,8 @@ def main(argv=None):
     if not args.candidate:
         ap.error("--candidate is required")
     keep_awake()
-    run(cfg, args.candidate, args.set, args.sizes, args.repeats, args.test_size, args.external, rc, out_root)
+    run(cfg, args.candidate, args.set, args.sizes, args.repeats, args.test_size, args.external, rc, out_root,
+        args.pool, args.always, args.label)
     return 0
 
 

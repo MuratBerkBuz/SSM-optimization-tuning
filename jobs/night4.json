@@ -1,0 +1,116 @@
+{
+  "workers": 3,
+  "jobs": [
+    {
+      "type": "script",
+      "bone": "tibiamix",
+      "id": "prepare",
+      "script": "make_mixed_dataset.py",
+      "args": [],
+      "note": "align the VSD tibias into the Keast frame (data_aligned_tibia_mix_R)"
+    },
+    {
+      "type": "kfold",
+      "bone": "tibiamix",
+      "candidates": [
+        "defaults"
+      ],
+      "set": {
+        "number_of_particles": 512,
+        "initial_relative_weighting": 0.05,
+        "relative_weighting": 8,
+        "iterations_per_split": 8000,
+        "optimization_iterations": 8000,
+        "starting_regularization": 1000,
+        "ending_regularization": 10
+      },
+      "label_suffix": "_R054",
+      "particles": 512,
+      "k": 5,
+      "seed": 0,
+      "after": [
+        "tibiamix:script:prepare"
+      ],
+      "note": "5-fold over all 56 tibias (Keast + VSD), R054 settings"
+    },
+    {
+      "type": "learning",
+      "bone": "tibiamix",
+      "candidate": "defaults",
+      "set": {
+        "number_of_particles": 512,
+        "initial_relative_weighting": 0.05,
+        "relative_weighting": 8,
+        "iterations_per_split": 8000,
+        "optimization_iterations": 8000,
+        "starting_regularization": 1000,
+        "ending_regularization": 10
+      },
+      "label": "keast_plus_vsd",
+      "always": "cortical-remesh",
+      "pool": "_Tibia_R",
+      "sizes": [
+        0,
+        3,
+        6,
+        10,
+        15,
+        21
+      ],
+      "test_size": 5,
+      "repeats": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "after": [
+        "tibiamix:script:prepare"
+      ],
+      "note": "30 Keast tibias + m VSD tibias, tested on 5 held-out VSD tibias"
+    },
+    {
+      "type": "learning",
+      "bone": "tibiamix",
+      "candidate": "defaults",
+      "set": {
+        "number_of_particles": 512,
+        "initial_relative_weighting": 0.05,
+        "relative_weighting": 8,
+        "iterations_per_split": 8000,
+        "optimization_iterations": 8000,
+        "starting_regularization": 1000,
+        "ending_regularization": 10
+      },
+      "label": "vsd_only",
+      "pool": "_Tibia_R",
+      "sizes": [
+        5,
+        8,
+        12,
+        16,
+        21
+      ],
+      "test_size": 5,
+      "repeats": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "after": [
+        "tibiamix:script:prepare"
+      ],
+      "note": "VSD tibias only; same test bones as keast_plus_vsd (same seeds and pool)"
+    },
+    {
+      "type": "landmarks",
+      "bone": "tibiamix",
+      "kfold": "defaults_P512_R054"
+    }
+  ]
+}

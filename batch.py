@@ -25,6 +25,9 @@ Job types (bone = "femur" or "tibia"; configs/<bone>.json is used):
   {"type": "landmarks", "bone": "femur", "kfold": "f10_rw8_it8000_ms0_P512"}
   {"type": "landmarks", "bone": "tibia", "model": "t10_rw8_it8000_ms0", "external": true}
    (a landmarks job on a k-fold label waits for that k-fold task if it is in the same batch)
+  {"type": "script",    "bone": "tibiamix", "id": "prepare", "script": "make_mixed_dataset.py", "args": []}
+Any job may have "after": [task ids] (e.g. "tibiamix:script:prepare"): its tasks wait for those.
+learning: optional "pool", "always" (regex) and "label"; kfold: optional "label_suffix".
 
 Top level: {"workers": 3, "jobs": [...]}. ShapeWorks uses several cores per run, so 2-4 workers
 is usually best; check the CPU load in the first minutes and adjust.
@@ -46,7 +49,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-JOB_FILE = "jobs/night3.json"          # used when no argument is given (PyCharm Run button)
+JOB_FILE = "jobs/night4.json"          # used when no argument is given (PyCharm Run button)
 
 ABBREV = {"relative_weighting": "rw", "initial_relative_weighting": "irw", "optimization_iterations": "oi",
           "iterations_per_split": "ips", "starting_regularization_frac": "reg", "regularization_ratio": "rr",
@@ -104,6 +107,7 @@ def expand(jobs: list[dict]) -> list[Task]:
                           done_file=manual_trial(bone, name) / "result.json"))
 
     for j in jobs:
+        n_before = len(tasks)
         t, bone = j["type"], j["bone"]
         note = j.get("note", "")
         if t == "variant":
@@ -129,7 +133,10 @@ def expand(jobs: list[dict]) -> list[Task]:
                     argv += ["--particles", str(j["particles"])]
                 if j.get("set"):
                     argv += ["--set", *sets_args(j["set"])]
-                tasks.append(Task(f"{bone}:kfold:{c}:P{j.get('particles', '')}", bone, argv, "kfold_eval.py",
+                if j.get("label_suffix"):
+                    argv += ["--label-suffix", j["label_suffix"]]
+                tasks.append(Task(f"{bone}:kfold:{c}:P{j.get('particles', '')}{j.get('label_suffix', '')}", bone,
+                                  argv, "kfold_eval.py",
                                   needs=[] if c == "defaults" or "/" in c else [c]))
         elif t == "external":
             argv = ["--config", f"configs/{bone}.json", "--models", *j["models"]]
@@ -143,9 +150,12 @@ def expand(jobs: list[dict]) -> list[Task]:
                         "--test-size", str(j.get("test_size", 5))]
                 if j.get("external"):
                     argv.append("--external")
+                for k in ("pool", "always", "label"):
+                    if j.get(k):
+                        argv += [f"--{k}", j[k]]
                 if j.get("set"):
                     argv += ["--set", *sets_args(j["set"])]
-                tasks.append(Task(f"{bone}:learning:{c}:r{r}", bone, argv, "learning_curve.py",
+                tasks.append(Task(f"{bone}:learning:{j.get('label') or c}:r{r}", bone, argv, "learning_curve.py",
                                   needs=[] if c == "defaults" or "/" in c else [c]))
         elif t == "landmarks":
             argv = ["--config", f"configs/{bone}.json"]
@@ -165,8 +175,12 @@ def expand(jobs: list[dict]) -> list[Task]:
                 argv += ["--sigmas", *map(str, j["sigmas"])]
             tasks.append(Task(tid, bone, argv, "landmark_study.py", after=after,
                               needs=[j["model"]] if j.get("model") and "/" not in j["model"] else []))
+        elif t == "script":
+            tasks.append(Task(f"{bone}:script:{j['id']}", bone, list(map(str, j.get("args", []))), j["script"]))
         else:
             raise SystemExit(f"unknown job type {t!r}")
+        for task in tasks[n_before:]:
+            task.after |= set(j.get("after", []))
     ids = [t.id for t in tasks]
     for t in tasks:
         t.after &= set(ids)                 # dependencies outside this batch must already exist
