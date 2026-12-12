@@ -1,0 +1,80 @@
+{
+  "workers": 3,
+  "jobs": [
+    {
+      "type": "kfold",
+      "bone": "tibia",
+      "candidates": [
+        "t10_rw8_it8000_ms0"
+      ],
+      "particles": 512,
+      "k": 5,
+      "seed": 0
+    },
+    {
+      "type": "landmarks",
+      "bone": "femur",
+      "kfold": "f10_rw8_it8000_ms0_P512"
+    },
+    {
+      "type": "landmarks",
+      "bone": "tibia",
+      "model": "t10_rw8_it8000_ms0",
+      "external": true
+    },
+    {
+      "type": "learning",
+      "bone": "femur",
+      "candidate": "f10_rw8_it8000_ms0",
+      "repeats": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "sizes": [
+        5,
+        8,
+        12,
+        16,
+        20,
+        23
+      ],
+      "test_size": 5
+    },
+    {
+      "type": "learning",
+      "bone": "tibia",
+      "candidate": "t10_rw8_it8000_ms0",
+      "repeats": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "sizes": [
+        5,
+        8,
+        12,
+        16,
+        20,
+        23
+      ],
+      "test_size": 5,
+      "external": true
+    },
+    {
+      "type": "landmarks",
+      "bone": "tibia",
+      "kfold": "t10_rw8_it8000_ms0_P512"
+    }
+  ]
+}

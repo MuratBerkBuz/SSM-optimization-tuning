@@ -6,8 +6,8 @@ Python: `C:\Users\Murat Berk\.conda\envs\shapeworks\python.exe` (ShapeWorks 6.7,
 
 `batch.py` runs a job file (`jobs/*.json`) with several tasks at a time, waits for dependencies,
 skips finished tasks (an interrupted batch continues) and summarizes at the end. In PyCharm: set
-`JOB_FILE` at the top of `batch.py` (default `jobs/night2.json`) and press Run, or
-`python batch.py jobs/night2.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
+`JOB_FILE` at the top of `batch.py` (default `jobs/night3.json`) and press Run, or
+`python batch.py jobs/night3.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
 `kfold`, `external` - see the docstring of `batch.py`. A factor key joined with `+` sets several
 parameters to the same value (`"iterations_per_split+optimization_iterations"` -> `it8000`).
 `jobs/smoke.json` is a 10-minute test. A variant whose `result.json` says it failed is run again.
@@ -23,6 +23,18 @@ bone: relative weighting {6, 8, 12, 16} x iterations {6000, 8000, 12000, 16000} 
 split = optimization iterations) x multiscale {off, on} -> `f10_rw8_it8000_ms0` etc.
 `rw8_it8000_ms0` repeats R052/R054 on the Linux machine. Femur: 5-fold held-out test of
 rw8/it8000, rw6/it6000, rw16/it16000 and rw8/it8000 with multiscale. Tibia: VSD test of all 32.
+
+`jobs/night3.json` (20 tasks, 3 at a time, estimated 10-14 h; needs the night2 results in `runs/`):
+- tibia 5-fold held-out test of `t10_rw8_it8000_ms0` (R054 settings),
+- learning curve (`learning_curve.py`) for both bones with the R052/R054 settings: 8 repeats, each
+  with 5 random test bones and nested training sets of 5, 8, 12, 16, 20, 23 bones (tibia: also the
+  26 VSD bones) -> `runs/<bone>_learning/learning_summary.csv`, `learning_curve.png`,
+- landmark study (`landmark_study.py`) on models that never saw the test bones (femur fold models,
+  tibia fold models, tibia full model + VSD): landmark placement noise, leave one landmark out,
+  backward elimination, and landmark weighting (uniform / reliability = inverse placement variance /
+  learned on the training bones) -> `runs/<bone>_landmarks/<label>/summary.txt` and plots.
+Both scripts can also be run alone (see their docstrings); `landmark_study.py` takes 30-60 min per
+study and also runs on Windows.
 
 Project files are named after their folder (`f10_rw8_it8000_ms0/f10_rw8_it8000_ms0.swproj`, k-fold
 models `<label>_fold<i>.swproj`), so they can be told apart in Studio. `rename_projects.py` renames

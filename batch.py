@@ -20,6 +20,11 @@ Job types (bone = "femur" or "tibia"; configs/<bone>.json is used):
   {"type": "kfold",     "bone": "femur", "candidates": ["defaults", "f03_rw_5"], "particles": 512,
    "k": 5, "seed": 0}                                              -> one task per candidate
   {"type": "external",  "bone": "tibia", "models": ["t01_defaults", "t03_rw_5"]}
+  {"type": "learning",  "bone": "tibia", "candidate": "t10_rw8_it8000_ms0", "repeats": [0, 1, 2],
+   "sizes": [5, 8, 12, 16, 20, 23], "test_size": 5, "external": true}   -> one task per repeat
+  {"type": "landmarks", "bone": "femur", "kfold": "f10_rw8_it8000_ms0_P512"}
+  {"type": "landmarks", "bone": "tibia", "model": "t10_rw8_it8000_ms0", "external": true}
+   (a landmarks job on a k-fold label waits for that k-fold task if it is in the same batch)
 
 Top level: {"workers": 3, "jobs": [...]}. ShapeWorks uses several cores per run, so 2-4 workers
 is usually best; check the CPU load in the first minutes and adjust.
@@ -41,7 +46,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-JOB_FILE = "jobs/night2.json"          # used when no argument is given (PyCharm Run button)
+JOB_FILE = "jobs/night3.json"          # used when no argument is given (PyCharm Run button)
 
 ABBREV = {"relative_weighting": "rw", "initial_relative_weighting": "irw", "optimization_iterations": "oi",
           "iterations_per_split": "ips", "starting_regularization_frac": "reg", "regularization_ratio": "rr",
@@ -71,8 +76,9 @@ def sets_args(d: dict) -> list[str]:
 
 
 class Task:
-    def __init__(self, tid, bone, argv, script, produces=None, needs=(), done_file=None):
+    def __init__(self, tid, bone, argv, script, produces=None, needs=(), done_file=None, after=()):
         self.id, self.bone, self.argv, self.script = tid, bone, argv, script
+        self.after = set(after)             # ids of tasks in this batch that must finish first
         self.produces = produces            # variant name this task creates (or None)
         self.needs = set(needs)             # variant names that must exist first
         self.done_file = done_file
@@ -129,9 +135,41 @@ def expand(jobs: list[dict]) -> list[Task]:
             argv = ["--config", f"configs/{bone}.json", "--models", *j["models"]]
             tasks.append(Task(f"{bone}:external", bone, argv, "external_test.py",
                               needs=[m for m in j["models"] if "/" not in m]))
+        elif t == "learning":
+            c = j["candidate"]
+            for r in j.get("repeats", [0, 1, 2, 3]):
+                argv = ["--config", f"configs/{bone}.json", "--candidate", c, "--repeats", str(r),
+                        "--sizes", *map(str, j.get("sizes", [5, 8, 12, 16, 20, 23])),
+                        "--test-size", str(j.get("test_size", 5))]
+                if j.get("external"):
+                    argv.append("--external")
+                if j.get("set"):
+                    argv += ["--set", *sets_args(j["set"])]
+                tasks.append(Task(f"{bone}:learning:{c}:r{r}", bone, argv, "learning_curve.py",
+                                  needs=[] if c == "defaults" or "/" in c else [c]))
+        elif t == "landmarks":
+            argv = ["--config", f"configs/{bone}.json"]
+            after = []
+            if j.get("kfold"):
+                argv += ["--kfold", j["kfold"]]
+                cand, _, p = j["kfold"].rpartition("_P")
+                after = [f"{bone}:kfold:{cand}:P{p}"]
+                tid = f"{bone}:landmarks:kfold:{j['kfold']}"
+            else:
+                argv += ["--model", j["model"], "--external"]
+                tid = f"{bone}:landmarks:external:{j['model']}"
+            for k in ("reps", "max_evals", "weight_sigma"):
+                if k in j:
+                    argv += [f"--{k.replace('_', '-')}", str(j[k])]
+            if "sigmas" in j:
+                argv += ["--sigmas", *map(str, j["sigmas"])]
+            tasks.append(Task(tid, bone, argv, "landmark_study.py", after=after,
+                              needs=[j["model"]] if j.get("model") and "/" not in j["model"] else []))
         else:
             raise SystemExit(f"unknown job type {t!r}")
     ids = [t.id for t in tasks]
+    for t in tasks:
+        t.after &= set(ids)                 # dependencies outside this batch must already exist
     dup = {i for i in ids if ids.count(i) > 1}
     if dup:
         raise SystemExit(f"duplicate tasks in the job file: {sorted(dup)}")
@@ -183,6 +221,7 @@ def main(argv=None) -> int:
     out = HERE / "runs" / "batches" / job_file.stem
     (out / "logs").mkdir(parents=True, exist_ok=True)
     producers = {(t.bone, t.produces): t for t in tasks if t.produces}
+    by_id = {t.id: t for t in tasks}
 
     for t in tasks:
         if t.done_file is not None and t.done_file.exists() and '"status": "ok"' in t.done_file.read_text():
@@ -194,6 +233,12 @@ def main(argv=None) -> int:
 
     def ready(t: Task) -> str:
         """'yes', 'wait' or 'blocked' (a dependency failed / is missing)."""
+        for a in t.after:
+            st = by_id[a].state
+            if st in ("failed", "skipped"):
+                return "blocked"
+            if st != "ok":
+                return "wait"
         for n in t.needs:
             p = producers.get((t.bone, n))
             if p is None:
@@ -257,6 +302,13 @@ def main(argv=None) -> int:
         print(f"\n--- {bone}: k-fold held-out test ---", flush=True)
         subprocess.run([sys.executable, "kfold_eval.py", "--config", f"configs/{bone}.json", "--compare"],
                        cwd=HERE)
+    for bone in sorted({t.bone for t in tasks if t.script == "learning_curve.py"}):
+        print(f"\n--- {bone}: learning curve ---", flush=True)
+        subprocess.run([sys.executable, "learning_curve.py", "--config", f"configs/{bone}.json", "--summarize"],
+                       cwd=HERE)
+    for t in tasks:
+        if t.script == "landmark_study.py" and t.state == "ok":
+            print(f"\n--- {t.id}: see runs/{t.bone}_landmarks/*/summary.txt ---", flush=True)
     return 0 if all(t.state == "ok" for t in tasks) else 1
 
 
