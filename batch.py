@@ -25,6 +25,8 @@ Job types (bone = "femur" or "tibia"; configs/<bone>.json is used):
   {"type": "landmarks", "bone": "femur", "kfold": "f10_rw8_it8000_ms0_P512"}
   {"type": "landmarks", "bone": "tibia", "model": "t10_rw8_it8000_ms0", "external": true}
    (a landmarks job on a k-fold label waits for that k-fold task if it is in the same batch)
+  {"type": "preop",     "bone": "femur", "kfold": "f10_rw8_it8000_ms0_P512", "k": 5}
+   (preoperative landmark sets: one task per fold + a summary task, see preop_landmarks.py)
   {"type": "script",    "bone": "tibiamix", "id": "prepare", "script": "make_mixed_dataset.py", "args": []}
 Any job may have "after": [task ids] (e.g. "tibiamix:script:prepare"): its tasks wait for those.
 learning: optional "pool", "always" (regex) and "label"; kfold: optional "label_suffix".
@@ -49,7 +51,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-JOB_FILE = "jobs/night4.json"          # used when no argument is given (PyCharm Run button)
+JOB_FILE = "jobs/night5.json"          # used when no argument is given (PyCharm Run button)
 
 ABBREV = {"relative_weighting": "rw", "initial_relative_weighting": "irw", "optimization_iterations": "oi",
           "iterations_per_split": "ips", "starting_regularization_frac": "reg", "regularization_ratio": "rr",
@@ -175,6 +177,22 @@ def expand(jobs: list[dict]) -> list[Task]:
                 argv += ["--sigmas", *map(str, j["sigmas"])]
             tasks.append(Task(tid, bone, argv, "landmark_study.py", after=after,
                               needs=[j["model"]] if j.get("model") and "/" not in j["model"] else []))
+        elif t == "preop":
+            cand, _, p = j["kfold"].rpartition("_P")
+            base = ["--config", f"configs/{bone}.json", "--kfold", j["kfold"]]
+            for k in ("reps", "sigma_palpable", "sigma_kinematic"):
+                if k in j:
+                    base += [f"--{k.replace('_', '-')}", str(j[k])]
+            for k in ("lambdas", "sigmas", "sigmas_extra"):
+                if k in j:
+                    base += [f"--{k.replace('_', '-')}", *map(str, j[k])]
+            fold_ids = []
+            for i in range(j.get("k", 5)):
+                fold_ids.append(f"{bone}:preop:{j['kfold']}:fold{i}")
+                tasks.append(Task(fold_ids[-1], bone, base + ["--fold", str(i)], "preop_landmarks.py",
+                                  after=[f"{bone}:kfold:{cand}:P{p}"]))
+            tasks.append(Task(f"{bone}:preop:{j['kfold']}:summary", bone, base + ["--summarize"],
+                              "preop_landmarks.py", after=fold_ids))
         elif t == "script":
             tasks.append(Task(f"{bone}:script:{j['id']}", bone, list(map(str, j.get("args", []))), j["script"]))
         else:
@@ -323,6 +341,8 @@ def main(argv=None) -> int:
     for t in tasks:
         if t.script == "landmark_study.py" and t.state == "ok":
             print(f"\n--- {t.id}: see runs/{t.bone}_landmarks/*/summary.txt ---", flush=True)
+        if t.script == "preop_landmarks.py" and t.id.endswith(":summary") and t.state == "ok":
+            print(f"\n--- {t.id}: see runs/{t.bone}_preop/*/summary.txt ---", flush=True)
     return 0 if all(t.state == "ok" for t in tasks) else 1
 
 

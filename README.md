@@ -6,8 +6,8 @@ Python: `C:\Users\Murat Berk\.conda\envs\shapeworks\python.exe` (ShapeWorks 6.7,
 
 `batch.py` runs a job file (`jobs/*.json`) with several tasks at a time, waits for dependencies,
 skips finished tasks (an interrupted batch continues) and summarizes at the end. In PyCharm: set
-`JOB_FILE` at the top of `batch.py` (default `jobs/night4.json`) and press Run, or
-`python batch.py jobs/night4.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
+`JOB_FILE` at the top of `batch.py` (default `jobs/night5.json`) and press Run, or
+`python batch.py jobs/night5.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
 `kfold`, `external` - see the docstring of `batch.py`. A factor key joined with `+` sets several
 parameters to the same value (`"iterations_per_split+optimization_iterations"` -> `it8000`).
 `jobs/smoke.json` is a 10-minute test. A variant whose `result.json` says it failed is run again.
@@ -46,6 +46,21 @@ study and also runs on Windows.
 - `vsd_only`: 5-21 VSD bones only, on the same test bones (same seeds) -> do the Keast bones help or
   hurt for VSD bones,
 - landmark study on the mixed fold models.
+
+`jobs/night5.json` (12 tasks, 10 at a time, estimated 3-5 h, no ShapeWorks; needs the night2 femur
+and night4 tibiamix k-fold results in `runs/`): preoperative landmarks (`preop_landmarks.py`).
+Only landmarks reachable before surgery: femur ME, LE (palpable) + FHC (kinematic, functional hip
+centre); tibia MM, MC, TT (palpable). Also tested with one extra, unreliable landmark (femur GT under
+thick soft tissue, tibia LC only reachable at its tip next to the fibula). On the femur fold models
+(R052 settings, 28 bones) and the mixed tibia fold models (R054, 56 bones, Keast and VSD reported
+separately), at lambda 0.3-300:
+- exact landmarks (CT positions) for `all`, `preop`, `preop_GT`/`preop_LC`,
+- the same noise on every landmark (2.5-10 mm 3D RMS),
+- realistic noise (5 mm palpable, 5 mm kinematic; `--sigma-palpable`, `--sigma-kinematic`),
+- preop + GT/LC with the extra landmark's error from 0 to 20 mm, uniform and inverse-variance
+  weights -> up to which error the extra landmark still helps.
+One task per fold, then a summary task -> `runs/<bone>_preop/<kfold label>/summary.txt`,
+`lambda.png`, `extra.png`. The 10 workers each use 2 BLAS threads; lower `workers` on a small PC.
 
 Project files are named after their folder (`f10_rw8_it8000_ms0/f10_rw8_it8000_ms0.swproj`, k-fold
 models `<label>_fold<i>.swproj`), so they can be told apart in Studio. `rename_projects.py` renames

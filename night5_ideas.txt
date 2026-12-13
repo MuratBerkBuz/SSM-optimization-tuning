@@ -1,0 +1,79 @@
+NIGHT 5 - IDEAS (written 2026-12-13)
+STATUS: the preoperative landmark study is BUILT as jobs/night5.json (preop_landmarks.py),
+with Murat's definitions below. Ideas A-D are still open.
+=====================================================
+
+MAIN TOPIC: how good are the models with only preoperatively reachable landmarks
+-------------------------------------------------------------------------------
+Question: if the landmarks come from palpation (through the skin) or from kinematics
+(pivoting a joint, as navigation systems do) instead of a CT, how large is the
+reconstruction error?
+
+Murat's decision (2026-12-13):
+  femur preop  ME, LE (palpable), FHC (kinematic)            + test with GT added (soft tissue)
+  tibia preop  MM, MC, TT (palpable)                         + test with LC added (only the tip
+               is reachable next to the fibula, unpredictable error)
+
+My first draft classification (kept for reference):
+
+FEMUR
+  GT   greater trochanter          palpable, but under thick soft tissue -> large error
+  ME   medial epicondyle           palpable
+  LE   lateral epicondyle          palpable
+  FHC  femoral head centre         kinematic (functional hip centre: pivoting the leg)
+  IN   intercondylar notch         not reachable; roughly the functional knee centre (kinematic)
+  DLC, DMC, PMC, PLC (condyles)    not reachable (inside the joint), only intraoperatively
+
+TIBIA
+  TT   tibial tuberosity           palpable, directly under the skin
+  MM   medial malleolus            palpable, directly under the skin
+  MC   medial tibial condyle       palpable at the joint line
+  LC   lateral tibial condyle      palpable at the joint line
+  ATAP anatomical tibia axis point depends on its definition: palpable if it is on the
+                                   anterior crest of the shaft, otherwise estimated
+  IE   intercondylar eminence      not reachable; roughly the functional knee centre (kinematic)
+  MPLP, LPLP (plateau lowest pts)  not reachable (inside the joint)
+
+Landmark sets to test (first proposal):
+  femur  palpable              GT ME LE
+  femur  palpable + kinematic  GT ME LE FHC (+ IN as knee centre)
+  tibia  palpable              TT MM MC LC (+ ATAP if palpable)
+  tibia  palpable + kinematic  + IE as knee centre
+  plus the full CT set as the reference
+
+Noise per landmark (realistic, not one sigma for all):
+  subcutaneous points (TT, MM, epicondyles)  about 5 mm
+  GT                                         about 10 mm
+  functional hip/knee centre                 about 5-10 mm
+  -> take values from the palpation literature (e.g. Della Croce et al. 1999 on landmark
+     palpation precision; papers on the accuracy of the functional hip centre), check the sources.
+  Option: a systematic offset along the surface normal (skin vs bone), on top of the noise.
+
+Expectation from night3/night4: tibia MM and TT were the most important landmarks and both
+are palpable; femur FHC and GT matter most (FHC kinematic, GT palpable but imprecise).
+With 3-4 landmarks lambda probably needs to be larger (stronger prior) -> also test lambda.
+
+Implementation: landmark_study.py already has the parts (keep = landmark subset, noise,
+lambda). New: named subsets, per-landmark sigma, optional normal offset. Runs on the
+femur k-fold, the mixed tibia k-fold and the VSD tibias; no ShapeWorks needed -> fast.
+
+OTHER IDEAS (for night 5 or later)
+----------------------------------
+A. Final tibia model + more solid error numbers
+   - optimize the mixed tibia model on all 56 bones with the R054 settings (the final model)
+   - repeat the 5-fold with 2-3 more fold splits (femur and mixed tibia) -> mean +- SD
+     instead of one split
+   - landmark study on the final mixed model
+
+B. Number of particles 256 / 512 / 1024 on held-out bones (k-fold, femur + mixed tibia)
+   - 512 was chosen in stage B on training bones, never checked on unseen bones
+
+C. Grooming study (smoothing 0/10/30 iterations, remesh 50/75/100 %)
+   - measure the error against the RAW true bones, otherwise every groom moves its own
+     reference (needs a small extension of the evaluation)
+   - grooming shrinks the surface by about 0.7-1.0 mm (seen on P8/P9)
+
+D. use_landmarks in the ShapeWorks optimization, with the final settings, k-fold
+
+Not worth a night: seeds/repeats (ShapeWorks is deterministic), more rw/iteration grids
+(saturated in night2), adding P8/P9 to training (more useful as independent test bones).

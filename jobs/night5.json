@@ -1,0 +1,19 @@
+{
+  "workers": 10,
+  "jobs": [
+    {
+      "type": "preop",
+      "bone": "femur",
+      "kfold": "f10_rw8_it8000_ms0_P512",
+      "k": 5,
+      "note": "R052 settings, 28 femurs; preop = ME LE FHC, preop_GT = + GT"
+    },
+    {
+      "type": "preop",
+      "bone": "tibiamix",
+      "kfold": "defaults_P512_R054",
+      "k": 5,
+      "note": "R054 settings, mixed model, 56 tibias (Keast + VSD); preop = MM MC TT, preop_LC = + LC"
+    }
+  ]
+}

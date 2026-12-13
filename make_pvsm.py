@@ -5,7 +5,8 @@ Run with ParaView's pvpython:
 Pipeline model (name starts with "pipeline") blue, the other model light blue, true bone yellow,
 opacity 0.75. best/worst = 5 bones with the lowest/highest error (mean of both models).
 Each bone is turned so its long axis is vertical (--same-frame: one rotation for all bones, for
-data sets that are already aligned to each other; --flip turns everything upside down) and the
+data sets that are already aligned to each other; otherwise each bone is spun about its long axis
+to face the same way as the first bone; --flip turns everything upside down) and the
 bones are placed side by side, 7 per row. A bone's meshes keep their relative position.
 """
 import csv, random, sys
@@ -65,6 +66,14 @@ for i, bone in enumerate(bones):
     if i == 0 or "--same-frame" not in flags:
         R, c0 = frame(p)
     c = p.mean(0)
+    if i == 0:
+        first = ((p - c) @ R.T)[::max(1, len(p) // 1500)]
+    elif "--same-frame" not in flags:     # spin 180 deg about the long axis if that matches bone 0 better
+        R2 = np.diag([-1.0, -1.0, 1.0]) @ R
+        sub = (p - c)[::max(1, len(p) // 1500)]
+        cost = lambda RR: np.sqrt((((sub @ RR.T)[:, None] - first[None]) ** 2).sum(-1)).min(1).mean()
+        if cost(R2) < cost(R):
+            R = R2
     if step is None:
         ext = np.ptp((p - c) @ R.T, axis=0)
         step, hstep = 1.3 * ext[:2].max(), 1.15 * ext[2]

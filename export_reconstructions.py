@@ -7,7 +7,7 @@ Copy reconstructed bones (and the matching true bones) out of runs/ into one eas
     <bone>/<test>/<model>/errors_per_bone.csv              surface distances per bone (mm)
     <bone>/<test>/comparison.csv                           models side by side + paired difference
 
-  tests: VSD_unseen (external bones), kfold_unseen (held-out folds), LOO_training (leave-one-out
+  tests: VSD_unseen (external tibias), P8_P9_unseen (two new femurs), kfold_unseen (held-out folds), LOO_training (leave-one-out
   with the full model: the bone took part in the ShapeWorks optimization -> optimistic).
 Reconstruction and true bone are in the same frame (the bone's own CT frame): load both in a viewer
 (e.g. ParaView, MeshLab, 3D Slicer) to overlay them.
@@ -41,8 +41,13 @@ MODELS = {
 }
 KFOLD = {"femur": {"R052_settings": "f08_runlog_R052_P512",
                    "pipeline_v4_best_A0071": "femur_R_v4_stageB__A0071_P512_P512"}}
-EXTERNAL = {"tibia": {"R054_settings": "t08_runlog_R054",
-                      "pipeline_v5_best_A0045": "tibia_R_v5_recon_stageB__A0045_P512"}}
+# bone -> (test folder name, description, {label: runs/<bone>_external/<model>})
+EXTERNAL = {"tibia": ("VSD_unseen", "external dataset",
+                      {"R054_settings": "t08_runlog_R054",
+                       "pipeline_v5_best_A0045": "tibia_R_v5_recon_stageB__A0045_P512"}),
+            "femur": ("P8_P9_unseen", "two new femurs, landmarks placed by hand",
+                      {"R052_settings": "f08_runlog_R052",
+                       "pipeline_v4_best_A0071": "femur_R_v4_stageB__A0071_P512"})}
 
 
 def to_stl(src: Path, dst: Path) -> None:
@@ -135,9 +140,10 @@ def main():
 
         # external bones
         if bone in EXTERNAL:
-            tdir = OUT / bone / "VSD_unseen"
+            test, desc, ext_models = EXTERNAL[bone]
+            tdir = OUT / bone / test
             per_model = {}
-            for label, el in EXTERNAL[bone].items():
+            for label, el in ext_models.items():
                 edir = RUNS / f"{bone}_external" / el
                 if not (edir / "summary.json").exists():
                     continue
@@ -149,7 +155,7 @@ def main():
                 (tdir / "true").mkdir(parents=True, exist_ok=True)
                 for src in gdir.glob("*.vtk"):
                     to_stl(src, tdir / "true" / src.name.replace("_groomed.vtk", "_true.stl"))
-                report += [f"{bone} VSD_unseen (external dataset):"] + comparison(tdir, per_model)
+                report += [f"{bone} {test} ({desc}):"] + comparison(tdir, per_model)
 
     text = "\n".join(report)
     (OUT / "summary.txt").write_text(text + "\n\n" + (__doc__ or ""), encoding="utf-8")
