@@ -27,6 +27,11 @@ Job types (bone = "femur" or "tibia"; configs/<bone>.json is used):
    (a landmarks job on a k-fold label waits for that k-fold task if it is in the same batch)
   {"type": "preop",     "bone": "femur", "kfold": "f10_rw8_it8000_ms0_P512", "k": 5}
    (preoperative landmark sets: one task per fold + a summary task, see preop_landmarks.py)
+  {"type": "search",    "bone": "femur", "config": "configs/femur_v6.json", "workers": 3, "hours": 6,
+   "cascade": [[256, 12, 3], [512, 5, 5], [1024, 1, 1]]}
+   (run_param_search.py: stage A with `workers` processes sharing one Optuna study for `hours`, then
+   per cascade step [particles, top, parts] the best `top` of the previous step re-run at
+   `particles`, split over `parts` processes; each step waits for the previous one)
   {"type": "script",    "bone": "tibiamix", "id": "prepare", "script": "make_mixed_dataset.py", "args": []}
 Any job may have "after": [task ids] (e.g. "tibiamix:script:prepare"): its tasks wait for those.
 learning: optional "pool", "always" (regex) and "label"; kfold: optional "label_suffix".
@@ -51,7 +56,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-JOB_FILE = "jobs/night5.json"          # used when no argument is given (PyCharm Run button)
+JOB_FILE = "jobs/night6.json"          # used when no argument is given (PyCharm Run button)
 
 ABBREV = {"relative_weighting": "rw", "initial_relative_weighting": "irw", "optimization_iterations": "oi",
           "iterations_per_split": "ips", "starting_regularization_frac": "reg", "regularization_ratio": "rr",
@@ -193,6 +198,35 @@ def expand(jobs: list[dict]) -> list[Task]:
                                   after=[f"{bone}:kfold:{cand}:P{p}"]))
             tasks.append(Task(f"{bone}:preop:{j['kfold']}:summary", bone, base + ["--summarize"],
                               "preop_landmarks.py", after=fold_ids))
+        elif t == "search":
+            cfg_rel = j.get("config", f"configs/{bone}.json")
+            cfg = json.loads((HERE / cfg_rel).read_text(encoding="utf-8"))
+            study = cfg["study_name"]
+            sdir = (HERE / Path(cfg_rel).parent / cfg["output_dir"]).resolve() / study
+            a_ids = []
+            for w in range(j.get("workers", 3)):
+                a_ids.append(f"{bone}:search:{study}:A:w{w}")
+                tasks.append(Task(a_ids[-1], bone,
+                                  ["--config", cfg_rel, "--stage", "A", "--worker", str(w),
+                                   "--n-trials", str(j.get("max_trials_per_worker", 100000)),
+                                   "--timeout-hours", str(j["hours"]),
+                                   "--done-file", str(sdir / f"stageA_w{w}.done.json")]
+                                  + (["--no-baseline"] if w else []),
+                                  "run_param_search.py", done_file=sdir / f"stageA_w{w}.done.json",
+                                  after=j.get("after", [])))
+            prev_ids, prev_p = a_ids, None
+            bdir = sdir.parent / f"{study}_stageB"
+            for p, top, parts in j.get("cascade", []):
+                ids = []
+                for i in range(1, parts + 1):
+                    ids.append(f"{bone}:search:{study}:B{p}:part{i}of{parts}")
+                    done = bdir / f"P{p}_part{i}of{parts}.done.json"
+                    tasks.append(Task(ids[-1], bone,
+                                      ["--config", cfg_rel, "--stage", "B", "--top", str(top), "--particles", str(p),
+                                       "--part", f"{i}/{parts}", "--done-file", str(done)]
+                                      + (["--rank-from", str(prev_p)] if prev_p else []),
+                                      "run_param_search.py", done_file=done, after=prev_ids))
+                prev_ids, prev_p = ids, p
         elif t == "script":
             tasks.append(Task(f"{bone}:script:{j['id']}", bone, list(map(str, j.get("args", []))), j["script"]))
         else:

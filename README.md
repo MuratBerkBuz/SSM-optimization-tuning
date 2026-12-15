@@ -6,9 +6,9 @@ Python: `C:\Users\Murat Berk\.conda\envs\shapeworks\python.exe` (ShapeWorks 6.7,
 
 `batch.py` runs a job file (`jobs/*.json`) with several tasks at a time, waits for dependencies,
 skips finished tasks (an interrupted batch continues) and summarizes at the end. In PyCharm: set
-`JOB_FILE` at the top of `batch.py` (default `jobs/night5.json`) and press Run, or
-`python batch.py jobs/night5.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
-`kfold`, `external` - see the docstring of `batch.py`. A factor key joined with `+` sets several
+`JOB_FILE` at the top of `batch.py` (default `jobs/night6.json`) and press Run, or
+`python batch.py jobs/night6.json`. Job types: `variant`, `grid`, `factorial` (all combinations),
+`kfold`, `external`, `search` - see the docstring of `batch.py`. A factor key joined with `+` sets several
 parameters to the same value (`"iterations_per_split+optimization_iterations"` -> `it8000`).
 `jobs/smoke.json` is a 10-minute test. A variant whose `result.json` says it failed is run again.
 
@@ -61,6 +61,25 @@ separately), at lambda 0.3-300:
   weights -> up to which error the extra landmark still helps.
 One task per fold, then a summary task -> `runs/<bone>_preop/<kfold label>/summary.txt`,
 `lambda.png`, `extra.png`. The 10 workers each use 2 BLAS threads; lower `workers` on a small PC.
+
+`jobs/night6.json` (24 tasks, 6 at a time, estimated 10-13 h, needs Optuna): the automatic search
+again (`run_param_search.py`), with configs `configs/femur_v6.json` and `configs/tibia_v6.json`
+(28 femurs, 30 Keast tibias; outputs `runs/<bone>_R_v6` and `runs/<bone>_R_v6_stageB`).
+Searched: relative weighting, initial relative weighting, starting regularization (fraction of the
+largest covariance eigenvalue), end/start regularization ratio, iterations per split and
+optimization iterations (1000-8000 each), use_landmarks. Fixed off: normals (no particle normal
+flips in our diagnostics), multiscale (no gain in the 16 paired night2 comparisons per bone, 1.7x
+slower), Procrustes. Score: LOO reconstruction error at lambda 10; all other metrics are logged too.
+- stage A at 128 particles: 3 processes per bone share one Optuna study for 6 h; the first 100
+  trials (all workers together, trial 0 = ShapeWorks defaults) are purely random, then TPE
+  (with constant liar so parallel workers do not propose the same point),
+- the best 12 re-run at 256 particles (3 processes), the best 5 of those at 512 (5 processes),
+  the best of those at 1024 (`--rank-from`: each step is ranked by the previous one).
+`trials.csv` of stage A (random part) shows how the metrics vary with the parameters; the stage-B
+table shows how they change with the particle count. A finished stage-A worker or step writes a
+`*.done.json`, so an interrupted batch continues with what is missing (an unfinished stage-A worker
+starts a new 6 h block). Check the CPU load in the first minutes; lower `workers` in the job file
+(and per search) on a smaller PC.
 
 Project files are named after their folder (`f10_rw8_it8000_ms0/f10_rw8_it8000_ms0.swproj`, k-fold
 models `<label>_fold<i>.swproj`), so they can be told apart in Studio. `rename_projects.py` renames

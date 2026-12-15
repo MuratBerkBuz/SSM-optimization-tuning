@@ -1,0 +1,23 @@
+{
+  "workers": 6,
+  "jobs": [
+    {
+      "type": "search",
+      "bone": "femur",
+      "config": "configs/femur_v6.json",
+      "workers": 3,
+      "hours": 6,
+      "cascade": [[256, 12, 3], [512, 5, 5], [1024, 1, 1]],
+      "note": "28 femurs; stage A 128 particles: 100 random trials, then TPE; best 12 -> 256, best 5 -> 512, best -> 1024"
+    },
+    {
+      "type": "search",
+      "bone": "tibia",
+      "config": "configs/tibia_v6.json",
+      "workers": 3,
+      "hours": 6,
+      "cascade": [[256, 12, 3], [512, 5, 5], [1024, 1, 1]],
+      "note": "30 Keast tibias (as R054); same plan"
+    }
+  ]
+}

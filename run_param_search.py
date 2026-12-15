@@ -12,6 +12,10 @@ Usage (from this folder, with the shapeworks conda env):
     python run_param_search.py --config configs/tibia.json --smoke --stage B
     python run_param_search.py --config configs/tibia.json --timeout-hours 8   # stage A
     python run_param_search.py --config configs/tibia.json --stage B            # stage B
+Parallel / cascade (used by batch.py "search" jobs, e.g. jobs/night6.json):
+    ... --stage A --worker 1 --no-baseline --timeout-hours 6     # extra process on the same study
+    ... --stage B --top 12 --particles 256 --part 2/3            # 2nd of 3 processes of one step
+    ... --stage B --top 5 --particles 512 --rank-from 256        # ranked by the 256-particle results
 
 Regularization: ShapeWorks recommends starting_regularization ~ 5 % of the largest eigenvalue of
 the shape covariance and ending_regularization ~ start / 10. That eigenvalue depends on the data
@@ -384,16 +388,34 @@ class Runner:
         return self.run_one(trial.number, groom_p, opt_p, trial=trial)
 
     # ------------------------------------------------------------------ stage B
-    def run_stage_b(self, top_n: int, particle_counts: list[int]) -> None:
+    def run_stage_b(self, top_n: int, particle_counts: list[int], rank_from: int | None = None,
+                    part: tuple[int, int] = (0, 1)) -> None:
+        """Re-run the best stage-A parameter sets at more particles.
+        rank_from: rank by the stage-B results at that particle count instead of by stage A
+        (cascade 128 -> 256 -> 512 -> 1024). part (i, n): this process runs every n-th of the top
+        sets, starting at i, so several processes can share one level."""
         a_csv = self.stage_a_dir / "trials.csv"
         if not a_csv.exists():
             raise FileNotFoundError(f"Stage A results not found: {a_csv}")
         with open(a_csv, newline="") as f:
             rows = [r for r in csv.DictReader(f) if r["status"] == "ok"]
-        rows.sort(key=lambda r: float(r["score"]))
-        top = rows[:top_n]
-        print(f"Stage B: re-running the {len(top)} best stage-A trials "
-              f"{[r['trial'] for r in top]} at {particle_counts} particles")
+        if rank_from is None:
+            rows.sort(key=lambda r: float(r["score"]))
+            top = rows[:top_n]
+            src = "stage-A"
+        else:
+            with open(self.csv_path, newline="") as f:
+                prev = [r for r in csv.DictReader(f)
+                        if r["status"] == "ok" and str(r.get("particles")) == str(rank_from)]
+            if not prev:
+                raise RuntimeError(f"no finished stage-B trials at {rank_from} particles in {self.csv_path}")
+            prev.sort(key=lambda r: float(r["score"]))
+            by_trial = {str(r["trial"]): r for r in rows}
+            top = [by_trial[str(int(r["stage_a_trial"]))] for r in prev[:top_n]]
+            src = f"P{rank_from}"
+        top = top[part[0]::part[1]]
+        print(f"Stage B: re-running {len(top)} of the {top_n} best {src} trials "
+              f"{[r['trial'] for r in top]} at {particle_counts} particles (part {part[0] + 1}/{part[1]})")
         done = set()
         if self.csv_path.exists():
             with open(self.csv_path, newline="") as f:
@@ -472,20 +494,25 @@ def load_config(path: Path) -> dict:
 def run_stage_a(runner: Runner, cfg: dict, args) -> None:
     n_trials = args.n_trials if args.n_trials is not None else (
         cfg.get("smoke", {}).get("n_trials", 2) if args.smoke else cfg.get("n_trials", 50))
-    seed = cfg.get("seed", 42)
+    seed = cfg.get("seed", 42) + 1000 * args.worker      # parallel workers must not draw the same trials
     if HAVE_OPTUNA:
-        storage = f"sqlite:///{(runner.study_dir / 'study.db').as_posix()}"
-        sampler = optuna.samplers.TPESampler(seed=seed, n_startup_trials=cfg.get("n_startup_trials", 10))
+        url = f"sqlite:///{(runner.study_dir / 'study.db').as_posix()}"
+        # heartbeat: a trial left "RUNNING" by a killed process is marked failed after the grace period
+        # (also safe with several worker processes on the same study)
+        storage = optuna.storages.RDBStorage(url, heartbeat_interval=60, grace_period=300,
+                                             engine_kwargs={"connect_args": {"timeout": 120}})
+        # n_startup_trials: purely random trials (counted over all workers) before TPE takes over;
+        # constant_liar: parallel workers do not all propose the same point
+        sampler = optuna.samplers.TPESampler(seed=seed, n_startup_trials=cfg.get("n_startup_trials", 10),
+                                             constant_liar=True)
         study = optuna.create_study(study_name=runner.study_name, storage=storage, sampler=sampler,
                                     direction="minimize", load_if_exists=True)
-        # Trials left "RUNNING" by a killed process would stay open forever: mark them failed.
-        for t in study.get_trials(deepcopy=False, states=(optuna.trial.TrialState.RUNNING,)):
-            study.tell(t.number, state=optuna.trial.TrialState.FAIL)
-            print(f"Marked interrupted trial {t.number} as failed")
-        if not args.no_baseline and len(study.trials) == 0 and cfg.get("baseline_params"):
+        if args.worker == 0 and not args.no_baseline and len(study.trials) == 0 and cfg.get("baseline_params"):
             study.enqueue_trial(cfg["baseline_params"], skip_if_exists=True)
         timeout = args.timeout_hours * 3600 if args.timeout_hours else None
         study.optimize(runner, n_trials=n_trials, timeout=timeout)
+    elif args.worker:
+        raise SystemExit("parallel stage-A workers need Optuna (pip install optuna)")
     else:
         done = 0
         if runner.csv_path.exists():
@@ -510,6 +537,13 @@ def main(argv=None):
                     help="stage A: stop starting new trials after this many hours")
     ap.add_argument("--top", type=int, default=None, help="stage B: number of stage-A trials to re-run")
     ap.add_argument("--particles", type=int, nargs="+", default=None, help="stage B: particle counts")
+    ap.add_argument("--worker", type=int, default=0,
+                    help="stage A: index of this process when several share one study (different seeds)")
+    ap.add_argument("--rank-from", type=int, default=None,
+                    help="stage B: rank by the stage-B results at this particle count (cascade)")
+    ap.add_argument("--part", default="1/1", help="stage B: i/n = run every n-th top set starting at the i-th")
+    ap.add_argument("--done-file", type=Path, default=None,
+                    help="write {\"status\": \"ok\"} here when finished (used by batch.py)")
     args = ap.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -522,9 +556,15 @@ def main(argv=None):
         sb = dict(cfg.get("stage_b", {}))
         if args.smoke:
             sb.update(cfg.get("smoke", {}).get("stage_b", {}))
-        runner.run_stage_b(args.top or sb.get("top_n", 5), args.particles or sb.get("particles", [512, 1024]))
+        i, n = (int(x) for x in args.part.split("/"))
+        runner.run_stage_b(args.top or sb.get("top_n", 5), args.particles or sb.get("particles", [512, 1024]),
+                           rank_from=args.rank_from, part=(i - 1, n))
 
     best = runner.write_best()
+    if args.done_file:
+        args.done_file.parent.mkdir(parents=True, exist_ok=True)
+        args.done_file.write_text(json.dumps({"status": "ok" if best else "failed",
+                                              "finished": time.strftime("%Y-%m-%d %H:%M")}))
     print("\n================ done ================")
     print(f"Trials table : {runner.csv_path}")
     if best:
