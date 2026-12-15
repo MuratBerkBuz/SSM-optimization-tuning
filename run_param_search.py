@@ -499,14 +499,27 @@ def run_stage_a(runner: Runner, cfg: dict, args) -> None:
         url = f"sqlite:///{(runner.study_dir / 'study.db').as_posix()}"
         # heartbeat: a trial left "RUNNING" by a killed process is marked failed after the grace period
         # (also safe with several worker processes on the same study)
-        storage = optuna.storages.RDBStorage(url, heartbeat_interval=60, grace_period=300,
-                                             engine_kwargs={"connect_args": {"timeout": 120}})
         # n_startup_trials: purely random trials (counted over all workers) before TPE takes over;
         # constant_liar: parallel workers do not all propose the same point
         sampler = optuna.samplers.TPESampler(seed=seed, n_startup_trials=cfg.get("n_startup_trials", 10),
                                              constant_liar=True)
-        study = optuna.create_study(study_name=runner.study_name, storage=storage, sampler=sampler,
-                                    direction="minimize", load_if_exists=True)
+        # Workers started together race to create the database tables and the study: worker 0 goes
+        # first (and enqueues the baseline), the others wait, and every worker retries on a clash.
+        time.sleep(20 * args.worker)
+        for attempt in range(1, 21):
+            try:
+                storage = optuna.storages.RDBStorage(url, heartbeat_interval=60, grace_period=300,
+                                                     engine_kwargs={"connect_args": {"timeout": 120}})
+                study = optuna.create_study(study_name=runner.study_name, storage=storage, sampler=sampler,
+                                            direction="minimize", load_if_exists=True)
+                break
+            except Exception as e:  # noqa: BLE001 - e.g. "table already exists", "database is locked"
+                if attempt == 20:
+                    raise
+                wait = random.uniform(5, 15)
+                print(f"opening the Optuna study failed ({type(e).__name__}: {e}); retry {attempt} in {wait:.0f} s",
+                      flush=True)
+                time.sleep(wait)
         if args.worker == 0 and not args.no_baseline and len(study.trials) == 0 and cfg.get("baseline_params"):
             study.enqueue_trial(cfg["baseline_params"], skip_if_exists=True)
         timeout = args.timeout_hours * 3600 if args.timeout_hours else None
