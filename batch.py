@@ -31,7 +31,9 @@ Job types (bone = "femur" or "tibia"; configs/<bone>.json is used):
    "cascade": [[256, 12, 3], [512, 5, 5], [1024, 1, 1]]}
    (run_param_search.py: stage A with `workers` processes sharing one Optuna study for `hours`, then
    per cascade step [particles, top, parts] the best `top` of the previous step re-run at
-   `particles`, split over `parts` processes; each step waits for the previous one)
+   `particles`, split over `parts` processes; each step waits for the previous one.
+   "skip_stage_a": true, "rank_from": 512 continues a finished search: no stage A, the first cascade
+   step ranks by the existing 512-particle results; runs that already exist are skipped)
   {"type": "script",    "bone": "tibiamix", "id": "prepare", "script": "make_mixed_dataset.py", "args": []}
 Any job may have "after": [task ids] (e.g. "tibiamix:script:prepare"): its tasks wait for those.
 learning: optional "pool", "always" (regex) and "label"; kfold: optional "label_suffix".
@@ -56,7 +58,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-JOB_FILE = "jobs/night6.json"          # used when no argument is given (PyCharm Run button)
+JOB_FILE = "jobs/night7.json"         # used when no argument is given (PyCharm Run button)
 
 ABBREV = {"relative_weighting": "rw", "initial_relative_weighting": "irw", "optimization_iterations": "oi",
           "iterations_per_split": "ips", "starting_regularization_frac": "reg", "regularization_ratio": "rr",
@@ -204,7 +206,7 @@ def expand(jobs: list[dict]) -> list[Task]:
             study = cfg["study_name"]
             sdir = (HERE / Path(cfg_rel).parent / cfg["output_dir"]).resolve() / study
             a_ids = []
-            for w in range(j.get("workers", 3)):
+            for w in range(0 if j.get("skip_stage_a") else j.get("workers", 3)):
                 a_ids.append(f"{bone}:search:{study}:A:w{w}")
                 tasks.append(Task(a_ids[-1], bone,
                                   ["--config", cfg_rel, "--stage", "A", "--worker", str(w),
@@ -214,7 +216,9 @@ def expand(jobs: list[dict]) -> list[Task]:
                                   + (["--no-baseline"] if w else []),
                                   "run_param_search.py", done_file=sdir / f"stageA_w{w}.done.json",
                                   after=j.get("after", [])))
-            prev_ids, prev_p = a_ids, None
+            # skip_stage_a: continue an earlier search; the first cascade step ranks by the earlier
+            # stage-B results at "rank_from" particles (or by stage A if rank_from is not given)
+            prev_ids, prev_p = a_ids or list(j.get("after", [])), j.get("rank_from")
             bdir = sdir.parent / f"{study}_stageB"
             for p, top, parts in j.get("cascade", []):
                 ids = []

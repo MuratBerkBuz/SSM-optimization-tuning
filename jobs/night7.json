@@ -1,0 +1,14 @@
+{
+  "workers": 5,
+  "jobs": [
+    {
+      "type": "search",
+      "bone": "tibia",
+      "config": "configs/tibia_v6.json",
+      "skip_stage_a": true,
+      "rank_from": 512,
+      "cascade": [[1024, 5, 5]],
+      "note": "night6 continued: all 5 tibia finalists that ran at 512 particles now also at 1024 (A0039_P1024 exists and is skipped), to compare 512 vs 1024 per parameter set"
+    }
+  ]
+}
